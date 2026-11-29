@@ -1,0 +1,55 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
+import { ActivityIndicator } from 'react-native';
+
+import { BackHeader, Body, Button, Card, ErrorText, Screen, Title } from '@/components/ui';
+import { ApiError } from '@/lib/api';
+import { useAcceptInvite, useInvitePreview } from '@/lib/queries';
+import { pendingInvite } from '@/stores/auth';
+
+/** Confirm joining a partner, from a typed code or an invite link. */
+export default function Join() {
+  const { invite } = useLocalSearchParams<{ invite: string }>();
+  const preview = useInvitePreview(invite);
+  const accept = useAcceptInvite();
+
+  // Whatever happens here, the saved link has been dealt with.
+  useEffect(() => {
+    pendingInvite.clear();
+  }, []);
+
+  const done = () => router.replace('/');
+
+  return (
+    <Screen top>
+      <BackHeader title="Join your partner" onBack={done} />
+      {preview.isLoading ? (
+        <ActivityIndicator />
+      ) : preview.error || !preview.data ? (
+        <Card>
+          <Body>{preview.error instanceof ApiError ? preview.error.message : 'This invite is not valid.'}</Body>
+          <Body muted>Ask your partner to send a new code from the Partner screen.</Body>
+          <Button title="Back" variant="secondary" onPress={done} />
+        </Card>
+      ) : preview.data.is_own ? (
+        <Card>
+          <Body>That&apos;s your own invite. Send the code to your partner so they can join you.</Body>
+          <Button title="Back" variant="secondary" onPress={done} />
+        </Card>
+      ) : (
+        <>
+          <Title subtitle="You'll share date plans, a checklist and recommendations made for both of you.">
+            {preview.data.inviter.name} invited you to plan dates together 💞
+          </Title>
+          <ErrorText>{accept.error instanceof ApiError ? accept.error.message : undefined}</ErrorText>
+          <Button
+            title={`Join ${preview.data.inviter.name}`}
+            loading={accept.isPending}
+            onPress={() => invite && accept.mutate(invite, { onSuccess: done })}
+          />
+          <Button title="Not now" variant="link" onPress={done} />
+        </>
+      )}
+    </Screen>
+  );
+}

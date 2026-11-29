@@ -1,0 +1,6 @@
+{"type":"Feature","geometry":{"type":"Point","coordinates":[121.0509,14.5508]},"properties":{"@type":"node","@id":1001,"amenity":"cafe","name":"Kape Kanto","opening_hours":"Mo-Su 07:00-22:00","outdoor_seating":"yes"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[121.0520,14.5512]},"properties":{"@type":"node","@id":1002,"amenity":"fast_food","name":"Jollibee BGC","brand":"Jollibee"}}
+{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[121.0530,14.5500],[121.0550,14.5500],[121.0550,14.5520],[121.0530,14.5520],[121.0530,14.5500]]]},"properties":{"@type":"way","@id":2001,"shop":"mall","name":"Market! Market!"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[121.0600,14.5600]},"properties":{"@type":"node","@id":1003,"amenity":"bank","name":"Some Bank"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[121.0610,14.5610]},"properties":{"@type":"node","@id":1004,"amenity":"cafe"}}
+{"type":"Feature","geometry":{"type":"Point","coordinates":[121.0700,14.5700]},"properties":{"@type":"node","@id":1005,"leisure":"park","name":"Burgos Circle","fee":"no"}}

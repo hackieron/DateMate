@@ -1,0 +1,99 @@
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { create } from 'zustand';
+
+import { api, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
+import { queryClient } from '@/lib/query-client';
+
+export type User = {
+  id: number;
+  name: string;
+  email: string;
+  email_verified: boolean;
+  avatar_url: string | null;
+  birthday: string | null;
+  has_password: boolean;
+  onboarded: boolean;
+  has_partner: boolean;
+};
+
+type AuthResponse = { token: string; user: User };
+
+const TOKEN_KEY = 'datemate.token';
+const INVITE_KEY = 'datemate.pendingInvite';
+
+// SecureStore is native-only; fall back to localStorage when running on web.
+export const storage = {
+  get: (key: string): Promise<string | null> =>
+    Platform.OS === 'web' ? Promise.resolve(globalThis.localStorage?.getItem(key) ?? null) : SecureStore.getItemAsync(key),
+  set: (key: string, v: string) =>
+    Platform.OS === 'web' ? Promise.resolve(globalThis.localStorage?.setItem(key, v)) : SecureStore.setItemAsync(key, v),
+  clear: (key: string) =>
+    Platform.OS === 'web' ? Promise.resolve(globalThis.localStorage?.removeItem(key)) : SecureStore.deleteItemAsync(key),
+};
+
+/** An invite link opened before the user could accept it (signed out, unverified or still onboarding). */
+export const pendingInvite = {
+  get: () => storage.get(INVITE_KEY),
+  set: (invite: string) => storage.set(INVITE_KEY, invite),
+  clear: () => storage.clear(INVITE_KEY),
+};
+
+type AuthState = {
+  status: 'loading' | 'signedOut' | 'signedIn';
+  user: User | null;
+  hydrate: () => Promise<void>;
+  register: (input: { name: string; email: string; password: string; password_confirmation: string }) => Promise<void>;
+  login: (input: { email: string; password: string }) => Promise<void>;
+  verifyEmail: (code: string) => Promise<void>;
+  resendCode: () => Promise<void>;
+  logout: () => Promise<void>;
+};
+
+async function clearSession(set: (s: Partial<AuthState>) => void) {
+  setAuthToken(null);
+  await storage.clear(TOKEN_KEY);
+  queryClient.clear();
+  set({ status: 'signedOut', user: null });
+}
+
+export const useAuth = create<AuthState>((set) => {
+  const startSession = async ({ token, user }: AuthResponse) => {
+    setAuthToken(token);
+    await storage.set(TOKEN_KEY, token);
+    set({ status: 'signedIn', user });
+  };
+
+  setUnauthorizedHandler(() => void clearSession(set));
+
+  return {
+    status: 'loading',
+    user: null,
+
+    hydrate: async () => {
+      const token = await storage.get(TOKEN_KEY);
+      if (!token) return set({ status: 'signedOut' });
+      setAuthToken(token);
+      try {
+        set({ status: 'signedIn', user: await api<User>('/auth/me') });
+      } catch {
+        await clearSession(set);
+      }
+    },
+
+    register: async (input) => startSession(await api<AuthResponse>('/auth/register', { body: { ...input, device_name: Platform.OS } })),
+
+    login: async (input) => startSession(await api<AuthResponse>('/auth/login', { body: { ...input, device_name: Platform.OS } })),
+
+    verifyEmail: async (code) => set({ user: await api<User>('/auth/email/verify', { body: { code } }) }),
+
+    resendCode: async () => {
+      await api('/auth/email/resend', { method: 'POST' });
+    },
+
+    logout: async () => {
+      await api('/auth/logout', { method: 'POST' }).catch(() => {});
+      await clearSession(set);
+    },
+  };
+});

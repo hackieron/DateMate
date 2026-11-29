@@ -1,0 +1,46 @@
+# Local development services for DateMate.
+# Start:   docker compose -f infra/docker-compose.yml up -d
+# Routing: docker compose -f infra/docker-compose.yml --profile routing up -d
+#          (run infra/osm/prepare-osrm.sh once first)
+name: datemate
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: datemate
+      POSTGRES_USER: datemate
+      POSTGRES_PASSWORD: datemate
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datemate -d datemate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Web UI
+
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    profiles: ["routing"]
+    command: osrm-routed --algorithm mld /data/philippines-latest.osrm
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./osm/data:/data
+
+volumes:
+  pgdata:

@@ -1,0 +1,5 @@
+infra/osm/data/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
