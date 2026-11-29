@@ -10,7 +10,7 @@ DateMate is a couple date planner for the Philippines market (currency ₱). Par
 - `mobile/`: Expo SDK 58 / React Native 0.88, Expo Router, TypeScript, Zustand, TanStack Query.
 - `infra/`: `docker-compose.yml` runs postgis, redis, mailpit and osrm. `osrm` is behind the `routing` profile and needs `infra/osm/prepare-osrm.sh` run once first.
 
-Phases 1 (auth), 2 (partner invites, interests, preferences) and 3 (OSM places, Explore map, place details, favorites, price reports) are built. Still to come: shared plans with real-time sync → AI planner → polish. The full approved plan, with the data model and module names, is at `C:\Users\My PC\.claude\plans\hey-so-i-want-vectorized-cookie-of-4373f915-17cf-4f24-9bb4-ae8b891b095c.md`.
+Phases 1 (auth), 2 (partner invites, interests, preferences), 3 (OSM places, Explore map, place details, favorites, price reports), 4 (shared date plans: schedule, travel times, checks, checklist, live sync) and 5 (AI planner: Gemini → Groq → rule-based, plus per-stop tweaks) are built. Still to come: polish (notifications, history, empty states). The full approved plan, with the data model and module names, is at `C:\Users\My PC\.claude\plans\hey-so-i-want-vectorized-cookie-of-4373f915-17cf-4f24-9bb4-ae8b891b095c.md`.
 
 **Hard constraint: everything must be free to run.** The user has no budget. Do not add paid APIs or services without asking first:
 - Maps: OpenStreetMap data imported into PostGIS, OpenFreeMap tiles, self-hosted OSRM.
@@ -47,9 +47,11 @@ npm run web | npm run android | npm run ios
 npx expo install <pkg>                             # always use this instead of npm install for deps
 ```
 
-Local services: `docker compose -f infra/docker-compose.yml up -d`. Mailpit's UI is at http://localhost:8025, and verification emails land there.
+Local services: `docker compose -f infra/docker-compose.yml up -d postgres redis`.
+- Routing: `bash infra/osm/prepare-osrm.sh` once (about 3 minutes, 1.2 GB RAM), then `docker compose -f infra/docker-compose.yml --profile routing up -d osrm` serves OSRM on port 5000.
+- Live updates: `php artisan reverb:start --host=0.0.0.0 --port=8080`.
 
-Browser preview: `.claude/launch.json` defines `mobile-web`, which runs Expo web on port 8081.
+Browser preview: `.claude/launch.json` defines `mobile-web` (Expo web, 8081), `api` (8000) and `reverb` (8080). `EXPO_PUBLIC_*` variables are inlined at bundle time, so restart `mobile-web` after editing `mobile/.env.local`.
 
 ## Environment gotchas (Windows dev machine)
 
@@ -111,6 +113,41 @@ Browser preview: `.claude/launch.json` defines `mobile-web`, which runs Expo web
   - `match=couple` uses shared interests, or the union of both partners' interests if they share none.
 - **Favorites:** stored per user. Couple views combine both partners' favorites.
 
+### API plans (`app/Services/Plans`)
+
+- **Visibility:** a `DatePlan` has no couple id. `created_by` plus the creator's current partner can see and edit it (`DatePlan::visibleTo()`, `canBeAccessedBy()`). Unlinking hides plans from the ex-partner, and invite or unlink logic can't cascade-delete plans. Inaccessible plans return 404.
+- **Stops:** `plan_stops` store `start_time` and `duration_min`, plus cached `travel_min`/`travel_m` from the previous located stop.
+  - `PlanService::addStop()` sets defaults: duration from `config('places.durations')`, cost from the price midpoint per person, and a start time right after the previous stop plus travel, rounded up to 5 minutes.
+  - Custom stops (`custom_name`, no place) don't affect travel.
+- **Routing (`RoutingService`):** driving uses OSRM free-flow time × 1.4 for PH traffic. Commute is that × 1.3 + 10 minutes, but under 800 m it's walking time. Walking, or OSRM being down (cached as `osrm:down` for 5 minutes), falls back to a distance-based estimate. The route geometry has `source: osrm|estimate`.
+- **Checks (`PlanValidator`):** rule-based, no AI. Issue types are `tight`, `gap`, `closed`, `closes_early`, `over_budget` and `no_meal`, and each can carry a `fix` (`set_start`, `auto_schedule`, `add_food`) that the app applies with one tap. The validator runs inside `PlanResource`, so every plan response includes fresh issues.
+- **Responses:** every plan mutation endpoint returns the full fresh `PlanResource` and calls `PlanBroadcaster::changed()`.
+  - `PlanBroadcaster::changed()` sends `PlanChanged` (`ShouldBroadcastNow`, `.plan.changed` on `private-user.{id}` for both members).
+  - Broadcast failures are caught, so edits work when Reverb is down.
+- **Channel auth:** `POST /api/broadcasting/auth` with Sanctum, set up via `withBroadcasting` in `bootstrap/app.php`. Channels are `user.{id}` (private) and `plan.{id}` (presence: who's viewing).
+- **Completing stops:** marking a stop done with `spent_total` also writes the user's place price report (`spent / 2`) and syncs plan status (`planned → in_progress → done`).
+
+### API AI planner (`app/Ai`, `config/ai.php`)
+
+- **One AI call, chosen from real places:** the AI never searches places itself.
+  1. `Planning\CandidateFinder` picks about 25 real places near the area. It scores them by both partners' interest weights (+2 if both like it), vibe, opening hours at plan start, budget per person and distance. It caps 4 per category and always includes food.
+  2. `PlanGenerator` makes **one** LLM call that chooses, orders and explains stops from that list.
+  3. `validate()` rejects unknown or duplicate ids and a wrong stop count.
+  4. The stops are written with `PlanService::addStop` + `autoSchedule`.
+- **Providers:** `LlmRouter` tries the providers in `config('ai.providers')` order (`GeminiProvider`, `GroqProvider`; both use plain `Http`, models set by `GEMINI_MODEL`/`GROQ_MODEL`).
+  - An `invalid` answer gets one "your previous answer was rejected" retry.
+  - A `quota`, `unavailable` or `config` error moves on to the next provider.
+  - If every provider fails, it returns null and `RuleBasedPlanner` makes the plan. That planner is the same arc every time: activity → food → finish.
+  - `php artisan ai:check` tests the keys and lists the models they can use.
+- **Privacy:** prompts use "Partner A/B", never names, emails or home locations. `PlanningContext::personalize()` swaps first names back into the AI's text.
+- **Restaurant interests:** they only count when the cuisine maps to one (`cuisine_interests`). An unknown cuisine serves no interest.
+- **Tweaks:** `StopTweaker` handles `swap|cheaper|closer|romantic|indoor|outdoor`.
+  - Candidates are filtered by the action and anchored on the previous stop.
+  - The AI picks one, or the rules take the top score.
+  - Afterwards, `PlanService::cascadeFrom()` re-times the stop and pushes later stops back only where they'd overlap.
+- **Limits and logging:** `AiUsage` gives each couple a daily limit shared by both partners (`AI_DAILY_PLANS`/`AI_DAILY_TWEAKS`). It counts real AI calls only; the rule-based planner is unlimited. Every action is logged in `ai_requests`. Responses include `planner` (`gemini|groq|rules`) and an optional `note`.
+- **Tests:** they fake `gemini.test` and `groq.test` with `Http::fake`. Real keys are never called in tests.
+
 ### Mobile (`mobile/src`)
 
 - **Routing:** `app/_layout.tsx` hydrates auth, then picks a route group with `Stack.Protected` guards. Navigation follows from auth state, so screens don't redirect manually after login or onboarding.
@@ -122,7 +159,16 @@ Browser preview: `.claude/launch.json` defines `mobile-web`, which runs Expo web
 - **Invite links:** `invite/[token]` is unguarded. It either opens `(app)/join` or saves the token with `pendingInvite`, and Home offers it later.
 - **Server data:** lives in TanStack Query hooks in `lib/queries.ts`. Mutations push the returned `user` into the auth store so the navigation guards update.
 - **Waiting for a partner:** `useCouple` polls every 4 seconds while an invite is open, including in the background.
-- **Screen layout:** `(app)/(tabs)` holds the Home and Explore tabs (`expo-router/tabs`). Other `(app)` screens (`place/[id]`, `partner`, …) stack above them. Place queries live in `lib/places.ts`.
+- **Screen layout:** `(app)/(tabs)` holds the Home, Explore and Plans tabs (`expo-router/tabs`). Other `(app)` screens stack above them: `place/[id]`, `plan/[id]`, `plan/new`, `plan/add?id=&type=food` (stop picker), `partner` and so on.
+  - Keep routes as flat files (`plan/[id].tsx`, not `plan/[id]/index.tsx`). Typed routes don't expose `/plan/[id]` for folder indexes.
+- **Data hooks:** place queries live in `lib/places.ts`, plan queries in `lib/plans.ts`.
+  - `usePlanAction` posts any plan mutation and stores the returned plan.
+  - `usePlan` also refetches every 20 seconds as a backup for live updates.
+- **Live updates (`lib/realtime.ts`):** `laravel-echo` + `pusher-js` against Reverb.
+  - `usePlanUpdates` (mounted in `(app)/_layout`) invalidates plan queries on `.plan.changed`.
+  - `usePlanViewers` joins the presence channel.
+  - Settings come from `EXPO_PUBLIC_REVERB_KEY`/`_PORT` in `mobile/.env.local` (gitignored; see `.env.example`). The WebSocket host is the API host.
+- **Pickers:** date, time and duration pickers (`components/pickers.tsx`) are chips and steppers, with no native module. The plan route map has its own native/web pair (`components/plan-map*.tsx`, layers in `lib/plan-map.ts`).
 - **Map:** `components/places-map.tsx` uses `@maplibre/maplibre-react-native` v11 (`Map`, `Camera`, `GeoJSONSource`, `Layer` with style-spec props). It needs a dev build and has not yet been run on a device. `places-map.web.tsx` uses `maplibre-gl` v6. Both share the layer definitions in `lib/map.ts`.
   - Tiles come from OpenFreeMap (free, no key).
   - On web, maplibre's worker is served from `public/maplibre-gl-worker.mjs`, which the `postinstall` script copies from node_modules (gitignored). If the web map is blank with "Worker failed to load", run `npm install` or `node scripts/copy-maplibre-worker.js`.

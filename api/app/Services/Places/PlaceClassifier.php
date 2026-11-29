@@ -39,12 +39,13 @@ class PlaceClassifier
     {
         $slugs = config("places.categories.$category.interests", []);
 
-        if ($category === 'restaurant' && $cuisine) {
-            // A restaurant with a known cuisine serves that cuisine's interest (e.g. korean → samgyup).
+        if ($category === 'restaurant') {
+            // Only claim a food interest when the cuisine says so (korean → samgyup); a restaurant
+            // with an unknown cuisine isn't "for" buffet or samgyup lovers in particular.
             $map = config('places.cuisine_interests');
-            $own = collect(explode(';', $cuisine))->map(fn ($c) => $map[trim($c)] ?? null)->filter()->unique()->values()->all();
 
-            return $own ?: $slugs;
+            return collect(explode(';', (string) $cuisine))->map(fn ($c) => $map[trim($c)] ?? null)
+                ->filter()->unique()->values()->all();
         }
 
         return $slugs;

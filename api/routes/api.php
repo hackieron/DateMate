@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\Api\AiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CoupleController;
 use App\Http\Controllers\Api\PlaceController;
+use App\Http\Controllers\Api\PlanController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\SocialAuthController;
@@ -42,6 +44,28 @@ Route::middleware(['auth:sanctum', 'verified.email'])->group(function () {
     Route::delete('places/{id}/favorite', [PlaceController::class, 'unfavorite'])->whereNumber('id');
     Route::put('places/{id}/price-report', [PlaceController::class, 'reportPrice'])->whereNumber('id')->middleware('throttle:20,1');
     Route::get('favorites', [PlaceController::class, 'favorites']);
+
+    Route::get('plans', [PlanController::class, 'index']);
+    Route::post('plans', [PlanController::class, 'store']);
+    Route::get('plans/{id}', [PlanController::class, 'show'])->whereNumber('id');
+    Route::patch('plans/{id}', [PlanController::class, 'update'])->whereNumber('id');
+    Route::delete('plans/{id}', [PlanController::class, 'destroy'])->whereNumber('id');
+    Route::post('plans/{id}/auto-schedule', [PlanController::class, 'autoSchedule'])->whereNumber('id');
+    Route::post('plans/{id}/stops', [PlanController::class, 'addStop'])->whereNumber('id');
+    Route::put('plans/{id}/stops/order', [PlanController::class, 'reorder'])->whereNumber('id');
+    Route::patch('stops/{id}', [PlanController::class, 'updateStop'])->whereNumber('id');
+    Route::delete('stops/{id}', [PlanController::class, 'removeStop'])->whereNumber('id');
+    Route::put('stops/{id}/complete', [PlanController::class, 'completeStop'])->whereNumber('id');
+    Route::delete('stops/{id}/complete', [PlanController::class, 'uncompleteStop'])->whereNumber('id');
+    Route::post('plans/{id}/checklist', [PlanController::class, 'addChecklistItem'])->whereNumber('id');
+    Route::patch('checklist/{id}', [PlanController::class, 'updateChecklistItem'])->whereNumber('id');
+    Route::delete('checklist/{id}', [PlanController::class, 'removeChecklistItem'])->whereNumber('id');
+
+    Route::get('ai/usage', [AiController::class, 'usage']);
+    Route::middleware('throttle:10,1')->group(function () {
+        Route::post('plans/{id}/generate', [AiController::class, 'generate'])->whereNumber('id');
+        Route::post('stops/{id}/tweak', [AiController::class, 'tweak'])->whereNumber('id');
+    });
 
     Route::middleware('throttle:invites')->group(function () {
         Route::get('invites/{tokenOrCode}', [CoupleController::class, 'preview']);

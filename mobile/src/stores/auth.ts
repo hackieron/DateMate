@@ -51,6 +51,8 @@ type AuthState = {
 };
 
 async function clearSession(set: (s: Partial<AuthState>) => void) {
+  // Imported lazily: realtime.ts pulls in pusher-js, which isn't needed until sign-in.
+  (await import('@/lib/realtime')).disconnectRealtime();
   setAuthToken(null);
   await storage.clear(TOKEN_KEY);
   queryClient.clear();

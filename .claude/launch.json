@@ -16,7 +16,7 @@
     {
       "name": "reverb",
       "runtimeExecutable": "php",
-      "runtimeArgs": ["api/artisan", "reverb:start", "--host=127.0.0.1", "--port=8080"],
+      "runtimeArgs": ["api/artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"],
       "port": 8080
     }
   ]

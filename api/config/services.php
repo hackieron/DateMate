@@ -28,6 +28,11 @@ return [
         'key' => env('RESEND_KEY'),
     ],
 
+    // Self-hosted OSRM (infra/osm/prepare-osrm.sh). When it's down, travel times are estimated.
+    'osrm' => [
+        'url' => env('OSRM_URL', 'http://127.0.0.1:5000'),
+    ],
+
     // Audiences accepted when verifying sign-in tokens sent by the mobile app.
     'google' => [
         'client_ids' => array_filter(explode(',', (string) env('GOOGLE_CLIENT_IDS', ''))),

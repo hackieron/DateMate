@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Text, View } from 'react-native';
 
+import { AddToPlan } from '@/components/add-to-plan';
 import { BackHeader, Body, Button, Card, Chip, ChipRow, ErrorText, Field, Screen, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -77,6 +78,8 @@ export default function PlaceScreen() {
         onPress={() => favorite.mutate(!d.saved_by_me)}
       />
       {d.saved_by_partner ? <Body muted>💞 {d.partner_name} saved this too.</Body> : null}
+
+      <AddToPlan placeId={p.id} />
 
       <Card>
         <SectionTitle hint={p.price ? SOURCE[p.price.source] : undefined}>

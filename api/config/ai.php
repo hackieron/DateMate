@@ -1,0 +1,32 @@
+<?php
+
+/*
+ * Free AI providers, tried in order. If one is missing a key, out of quota, down, or returns
+ * something unusable, the next is tried; if all fail, the rule-based planner takes over.
+ *
+ * Model names change over time: run `php artisan ai:check` after setting keys to see which
+ * models your keys can use, then set GEMINI_MODEL / GROQ_MODEL in .env.
+ */
+return [
+    'providers' => ['gemini', 'groq'],
+
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+        'url' => 'https://generativelanguage.googleapis.com/v1beta',
+    ],
+
+    'groq' => [
+        'key' => env('GROQ_API_KEY'),
+        'model' => env('GROQ_MODEL', 'llama-3.3-70b-versatile'),
+        'url' => 'https://api.groq.com/openai/v1',
+    ],
+
+    'timeout' => 40,
+
+    // Per couple (or per single user) per day, to stay inside free-tier quotas.
+    'daily_limits' => [
+        'plan' => (int) env('AI_DAILY_PLANS', 5),
+        'tweak' => (int) env('AI_DAILY_TWEAKS', 20),
+    ],
+];

@@ -8,6 +8,13 @@ PBF="philippines-latest.osm.pbf"
 IMAGE="ghcr.io/project-osrm/osrm-backend:v5.27.1"
 
 mkdir -p "$DATA_DIR"
+
+# Git Bash on Windows rewrites "/opt/..." arguments into Windows paths; stop that,
+# and give Docker a Windows-style path for the volume instead.
+if command -v cygpath > /dev/null 2>&1; then
+  export MSYS_NO_PATHCONV=1
+  DATA_DIR="$(cygpath -w "$DATA_DIR")"
+fi
 if [ ! -f "$DATA_DIR/$PBF" ]; then
   echo "Downloading $PBF from Geofabrik..."
   curl -L -o "$DATA_DIR/$PBF" "https://download.geofabrik.de/asia/philippines/$PBF"

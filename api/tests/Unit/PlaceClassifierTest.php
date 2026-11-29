@@ -50,6 +50,8 @@ class PlaceClassifierTest extends TestCase
     public function test_interest_mapping(): void
     {
         $this->assertSame(['samgyup'], $this->classifier->interests('restaurant', 'korean'));
+        $this->assertSame([], $this->classifier->interests('restaurant', null));
+        $this->assertSame([], $this->classifier->interests('restaurant', 'asian'));
         $this->assertContains('cinema', $this->classifier->categoriesFor(['movies']));
         $this->assertContains('restaurant', $this->classifier->categoriesFor(['samgyup']));
     }

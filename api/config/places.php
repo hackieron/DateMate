@@ -215,4 +215,18 @@ return [
 
     // User price reports needed before they replace the estimate.
     'min_reports' => 3,
+
+    // Typical minutes a couple spends at each kind of place (default stop length in plans).
+    'durations' => [
+        'cafe' => 60, 'milk_tea' => 30, 'dessert' => 45, 'restaurant' => 90, 'fast_food' => 45,
+        'bar' => 120, 'cinema' => 150, 'theater' => 150, 'museum' => 90, 'gallery' => 60,
+        'heritage' => 45, 'theme_park' => 240, 'park' => 60, 'viewpoint' => 45, 'beach' => 180,
+        'nature' => 180, 'mall' => 120, 'thrift' => 60, 'bookstore' => 45, 'arcade' => 90,
+        'bowling' => 90, 'karaoke' => 120, 'escape_room' => 75, 'sports' => 90, 'spa' => 90,
+        'hotel' => 720, 'photo' => 30,
+    ],
+    'default_duration' => 60,
+
+    // Categories that count as a meal when checking a plan.
+    'meal_categories' => ['restaurant', 'fast_food', 'bar'],
 ];
