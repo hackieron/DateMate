@@ -12,24 +12,6 @@ export type LatLng = { lat: number; lng: number };
 /** [west, south, east, north] */
 export type Bounds = [number, number, number, number];
 
-/** Marker colour per category group, shared by the native and web maps. */
-export const CATEGORY_COLORS: Record<string, string> = {
-  cafe: '#A0673C', milk_tea: '#A0673C', dessert: '#E07AA5',
-  restaurant: '#8F2D4A', fast_food: '#8F2D4A', bar: '#7B4FD8',
-  cinema: '#3B6FE0', theater: '#3B6FE0', museum: '#3B6FE0', gallery: '#3B6FE0', heritage: '#3B6FE0',
-  park: '#2E9E5B', viewpoint: '#2E9E5B', beach: '#1FA3B8', nature: '#2E9E5B', theme_park: '#F08A24',
-  mall: '#D9A400', thrift: '#D9A400', bookstore: '#D9A400', photo: '#D9A400',
-  arcade: '#F08A24', bowling: '#F08A24', karaoke: '#F08A24', escape_room: '#F08A24', sports: '#F08A24',
-  spa: '#8E6CC9', hotel: '#8E6CC9',
-};
-
-const colorExpression = [
-  'match',
-  ['get', 'category'],
-  ...Object.entries(CATEGORY_COLORS).flat(),
-  '#8F2D4A',
-] as unknown as string;
-
 /** MapLibre layer definitions (style-spec), identical on native and web. */
 export const placeLayers = (selectedId: number | null, primary: string) => ({
   clusters: {
@@ -58,13 +40,14 @@ export const placeLayers = (selectedId: number | null, primary: string) => ({
   },
   points: {
     id: 'places',
-    type: 'circle' as const,
+    type: 'symbol' as const,
     filter: ['!', ['has', 'point_count']] as unknown as boolean,
-    paint: {
-      'circle-color': colorExpression,
-      'circle-radius': ['case', ['==', ['get', 'id'], selectedId ?? -1], 11, 7] as unknown as number,
-      'circle-stroke-width': ['case', ['==', ['get', 'id'], selectedId ?? -1], 3, 2] as unknown as number,
-      'circle-stroke-color': '#ffffff',
+    layout: {
+      // The category's pin (see lib/pins.ts), or the plain one for a category without a picture.
+      'icon-image': ['coalesce', ['image', ['concat', 'pin-', ['get', 'category']]], ['image', 'pin-default']] as unknown as string,
+      'icon-anchor': 'bottom' as const,
+      'icon-allow-overlap': true,
+      'icon-size': ['case', ['==', ['get', 'id'], selectedId ?? -1], 1.35, 1] as unknown as number,
     },
   },
 });
@@ -79,6 +62,8 @@ export type PlacesMapProps = {
   onRegionChange: (bounds: Bounds, center: LatLng) => void;
   onSelect: (placeId: number) => void;
   userLocation?: LatLng | null;
+  /** Height covered by panels at the bottom, so the map credits stay above them. */
+  bottomInset?: number;
 };
 
 /** Haversine distance in km, for sizing the list search radius to the visible map. */

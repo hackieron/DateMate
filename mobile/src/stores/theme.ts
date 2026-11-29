@@ -5,7 +5,7 @@ import { storage } from '@/stores/auth';
 const KEY = 'datemate.theme';
 
 type ThemeState = {
-  /** A theme id, or "system" to follow the device's light/dark setting. Saved on this device. */
+  /** A theme id, or "system" to follow the device's light/dark setting. Saved on this device. Starts pink. */
   themeId: string;
   /** Shown instead of themeId while browsing the theme list. Never saved. */
   previewId: string | null;
@@ -15,7 +15,7 @@ type ThemeState = {
 };
 
 export const useThemeStore = create<ThemeState>((set) => ({
-  themeId: 'system',
+  themeId: 'blush',
   previewId: null,
   load: async () => {
     const saved = await storage.get(KEY).catch(() => null);

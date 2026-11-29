@@ -42,6 +42,8 @@ export type Plan = {
   date: string;
   start_time: string;
   budget_total: number | null;
+  /** How many people go. Totals and budgets cover all of them. */
+  party_size: number;
   transport: Transport;
   status: 'planned' | 'in_progress' | 'done';
   notes: string | null;
@@ -61,17 +63,53 @@ export type PlanListItem = {
   start_time: string;
   status: Plan['status'];
   budget_total: number | null;
+  party_size: number;
   stops: number;
   stops_done: number;
   created_by: string;
+  /** From one of the plan's spots, for its picture. `url` is null when that spot has no photo. */
+  cover: { category: string; url: string | null; credit: string | null } | null;
 };
 
-export type NewPlan = { title: string; date: string; start_time: string; budget_total: number | null; transport: Transport };
+/** How a plan shows on the calendar. A date that has gone by without being finished is "past". */
+export type PlanKind = 'planned' | 'done' | 'past';
 
+export function planKind(plan: Pick<PlanListItem, 'date' | 'status'>, today: string): PlanKind {
+  if (plan.status === 'done') return 'done';
+  return plan.date >= today ? 'planned' : 'past';
+}
+
+export type NewPlan = {
+  title: string;
+  date: string;
+  start_time: string;
+  budget_total: number | null;
+  transport: Transport;
+  /** Leave out to use the default for solo (1), couple (2) or group. */
+  party_size?: number;
+};
+
+export const MAX_PARTY = 20;
+
+/** Who a total covers: "for you", "for two", "for 5". */
+export function partyLabel(size: number) {
+  return size <= 1 ? 'for you' : size === 2 ? 'for two' : `for ${size}`;
+}
+
+/** Only the next few upcoming plans and the latest past ones. */
 export function usePlans() {
   return useQuery({
     queryKey: ['plans'],
     queryFn: () => api<{ upcoming: PlanListItem[]; past: PlanListItem[] }>('/plans'),
+  });
+}
+
+/** The plans dated from `from` to `to`, both included. The server allows a year at most. */
+export function usePlansInRange(from: string, to: string) {
+  return useQuery({
+    // Starts with 'plans', so plan edits and live updates refresh it too.
+    queryKey: ['plans', 'range', from, to],
+    queryFn: () => api<{ plans: PlanListItem[]; truncated: boolean }>(`/plans?from=${from}&to=${to}`),
   });
 }
 
@@ -102,7 +140,10 @@ export function usePlanAction(planId: number) {
     mutationFn: ({ path, method = 'POST', body }: { path: string; method?: string; body?: unknown }) =>
       api<{ plan: Plan }>(path, { method, body }).then((r) => r.plan),
     onSuccess: savePlan,
-    onError: () => queryClient.invalidateQueries({ queryKey: ['plan', planId] }),
+    // Not returned: waiting for the reload would keep spinners going after the save has already failed.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['plan', planId] });
+    },
   });
 }
 

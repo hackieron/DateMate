@@ -11,7 +11,7 @@ import { useCouple } from '@/lib/queries';
 import { useAuth } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 
-export default function ProfileTab() {
+export default function Profile() {
   const { user, logout } = useAuth();
   const couple = useCouple();
   const themeId = useThemeStore((s) => s.themeId);
@@ -20,13 +20,23 @@ export default function ProfileTab() {
 
   if (!user) return null;
 
-  const partner = couple.data?.members.find((m) => !m.is_me);
-  const partnerStatus = couple.isLoading ? '' : partner ? partner.name : couple.data?.invite ? 'Invite sent' : 'Not linked';
+  const others = couple.data?.members.filter((m) => !m.is_me) ?? [];
+  const partnerStatus = couple.isLoading
+    ? ''
+    : user.mode === 'solo'
+      ? 'Just me'
+      : others.length
+        ? user.mode === 'group'
+          ? `Group of ${others.length + 1}`
+          : others[0].name
+        : couple.data?.invite
+          ? 'Invite sent'
+          : 'Not linked';
   const error = upload.error ?? remove.error;
 
   return (
     <Screen top>
-      <Title>Profile</Title>
+      <Title>Settings</Title>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
         <Avatar name={user.name} url={user.avatar_url} size={80} />
@@ -64,7 +74,7 @@ export default function ProfileTab() {
       </Section>
 
       <Section title="Together">
-        <ListRow label="Partner" value={partnerStatus} onPress={() => router.push('/partner')} />
+        <ListRow label={user.mode === 'couple' ? 'Partner' : 'Planning with'} value={partnerStatus} onPress={() => router.push('/partner')} />
         <ListRow label="Your interests" onPress={() => router.push('/interests')} />
         <ListRow label="Your date style" onPress={() => router.push('/preferences')} />
       </Section>

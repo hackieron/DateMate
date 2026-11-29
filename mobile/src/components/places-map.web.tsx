@@ -11,14 +11,27 @@ import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 
 import { DEFAULT_ZOOM, MAP_STYLE, placeLayers, type PlacesMapProps } from '@/lib/map';
+import { PIN_IMAGES } from '@/lib/pins';
 
 // Served from public/ (copied there by scripts/copy-maplibre-worker.js on npm install).
 setWorkerUrl('/maplibre-gl-worker.mjs');
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
+/** On web an imported picture is a URL, or an object holding one. */
+const assetUrl = (asset: unknown): string => (typeof asset === 'string' ? asset : (asset as { uri: string }).uri);
+
+async function addPins(m: MapLibreMap) {
+  await Promise.all(
+    Object.entries(PIN_IMAGES).map(async ([name, asset]) => {
+      const { data } = await m.loadImage(assetUrl(asset));
+      if (!m.hasImage(name)) m.addImage(name, data, { pixelRatio: 3 });
+    }),
+  );
+}
+
 /** Web map using maplibre-gl, so Explore also works in the browser preview. */
-export function PlacesMap({ focus, data, selectedId, dark, primary, onRegionChange, onSelect, userLocation }: PlacesMapProps) {
+export function PlacesMap({ focus, data, selectedId, dark, primary, onRegionChange, onSelect, userLocation, bottomInset = 0 }: PlacesMapProps) {
   const container = useRef<HTMLDivElement | null>(null);
   const map = useRef<MapLibreMap | null>(null);
   const ready = useRef(false);
@@ -45,13 +58,18 @@ export function PlacesMap({ focus, data, selectedId, dark, primary, onRegionChan
       latest.current.onRegionChange([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], { lat: c.lat, lng: c.lng });
     };
 
-    m.on('load', () => {
+    let removed = false;
+    m.on('load', async () => {
+      // A pin that fails to load shouldn't leave the whole map without its places.
+      await addPins(m).catch((e) => console.warn('Map pins failed to load:', e));
+      if (removed) return;
       const layers = placeLayers(latest.current.selectedId, primary);
       m.addSource('places', { type: 'geojson', data: latest.current.data, cluster: true, clusterRadius: 40, clusterMaxZoom: 15 });
       m.addSource('me', { type: 'geojson', data: EMPTY });
       for (const layer of [layers.clusters, layers.clusterCount, layers.points]) {
         m.addLayer({ ...layer, source: 'places' } as unknown as LayerSpecification);
       }
+      m.addLayer({ id: 'me-halo', type: 'circle', source: 'me', paint: { 'circle-radius': 22, 'circle-color': '#2F80ED', 'circle-opacity': 0.2 } });
       m.addLayer({
         id: 'me-dot', type: 'circle', source: 'me',
         paint: { 'circle-radius': 7, 'circle-color': '#2F80ED', 'circle-stroke-width': 3, 'circle-stroke-color': '#ffffff' },
@@ -78,11 +96,19 @@ export function PlacesMap({ focus, data, selectedId, dark, primary, onRegionChan
 
     return () => {
       ready.current = false;
+      removed = true;
       m.remove();
     };
     // The map is created once per colour scheme; other props are applied below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dark]);
+
+  // Lifts the map credits above the panels. "dark" is listed because it recreates the map.
+  useEffect(() => {
+    container.current
+      ?.querySelectorAll<HTMLElement>('.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right')
+      .forEach((corner) => (corner.style.bottom = `${bottomInset}px`));
+  }, [bottomInset, dark]);
 
   useEffect(() => {
     if (ready.current) (map.current?.getSource('places') as GeoJSONSource | undefined)?.setData(data);
@@ -90,9 +116,7 @@ export function PlacesMap({ focus, data, selectedId, dark, primary, onRegionChan
 
   useEffect(() => {
     if (!ready.current || !map.current) return;
-    const points = placeLayers(selectedId, primary).points.paint;
-    map.current.setPaintProperty('places', 'circle-radius', points['circle-radius']);
-    map.current.setPaintProperty('places', 'circle-stroke-width', points['circle-stroke-width']);
+    map.current.setLayoutProperty('places', 'icon-size', placeLayers(selectedId, primary).points.layout['icon-size']);
   }, [selectedId, primary]);
 
   useEffect(() => {

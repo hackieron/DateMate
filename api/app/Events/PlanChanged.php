@@ -6,7 +6,7 @@ use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 
 /**
- * Tells both partners' apps that a plan changed so they refetch it.
+ * Tells everyone in the couple or group that a plan changed so they refetch it.
  * Sent immediately (no queue worker needed). Payload is tiny on purpose: the app refetches.
  */
 class PlanChanged implements ShouldBroadcastNow

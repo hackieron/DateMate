@@ -5,7 +5,8 @@ import { Title } from '@/components/ui';
 export default function OnboardingPreferences() {
   return (
     <PreferencesEditor
-      header={<Title subtitle="Step 2 of 2. You can change these anytime.">Your date style</Title>}
+      header={<Title subtitle="Step 2 of 2. You can change these anytime.">How you like to go out</Title>}
+      askParty
       saveLabel="Finish"
       onSaved={() => {}}
     />

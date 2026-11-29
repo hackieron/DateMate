@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CoupleController;
 use App\Http\Controllers\Api\PlaceController;
+use App\Http\Controllers\Api\PlacePhotoController;
 use App\Http\Controllers\Api\PlanController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\EmailVerificationController;
@@ -16,6 +17,10 @@ Route::get('ping', fn () => response()->json(['app' => 'datemate']));
 
 // Profile pictures (see AccountController::showAvatar).
 Route::get('avatars/{file}', [AccountController::class, 'showAvatar'])->where('file', '[A-Za-z0-9]{40}\.jpg');
+
+// Place photos use signed links instead of a login header (see PlacePhotos::url).
+Route::get('place-photos/{photo}/file', [PlacePhotoController::class, 'file'])
+    ->whereNumber('photo')->middleware('signed:relative')->name('place-photos.file');
 
 Route::prefix('auth')->group(function () {
     Route::middleware('throttle:auth')->group(function () {
@@ -46,6 +51,7 @@ Route::middleware(['auth:sanctum', 'verified.email'])->group(function () {
     Route::get('couple', [CoupleController::class, 'show']);
     Route::patch('couple', [CoupleController::class, 'update']);
     Route::delete('couple', [CoupleController::class, 'leave']);
+    Route::put('me/mode', [CoupleController::class, 'mode']);
     Route::post('couple/invites', [CoupleController::class, 'invite'])->middleware('throttle:10,1');
     Route::get('places', [PlaceController::class, 'index']);
     Route::get('places/map', [PlaceController::class, 'map']);
@@ -54,6 +60,8 @@ Route::middleware(['auth:sanctum', 'verified.email'])->group(function () {
     Route::put('places/{id}/favorite', [PlaceController::class, 'favorite'])->whereNumber('id');
     Route::delete('places/{id}/favorite', [PlaceController::class, 'unfavorite'])->whereNumber('id');
     Route::put('places/{id}/price-report', [PlaceController::class, 'reportPrice'])->whereNumber('id')->middleware('throttle:20,1');
+    Route::post('places/{id}/photos', [PlacePhotoController::class, 'store'])->whereNumber('id')->middleware('throttle:10,1');
+    Route::delete('place-photos/{id}', [PlacePhotoController::class, 'destroy'])->whereNumber('id');
     Route::get('favorites', [PlaceController::class, 'favorites']);
 
     Route::get('plans', [PlanController::class, 'index']);

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 
-import { Button, ErrorText, Field, Screen, Title } from '@/components/ui';
+import { ArrowButton, AuthError, AuthField, AuthForm, AuthLink } from '@/components/auth-ui';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/stores/auth';
 
@@ -25,10 +25,10 @@ export default function SignIn() {
   };
 
   return (
-    <Screen>
-      <Title subtitle="Good to see you again.">Sign in</Title>
-      <Field
-        label="Email"
+    <AuthForm title="Welcome, Let's Sign In">
+      <AuthField
+        label="Email address"
+        icon={{ ios: 'envelope', android: 'mail', web: 'mail' }}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
@@ -36,8 +36,9 @@ export default function SignIn() {
         keyboardType="email-address"
         error={error?.field('email')}
       />
-      <Field
+      <AuthField
         label="Password"
+        icon={{ ios: 'lock', android: 'lock', web: 'lock' }}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
@@ -45,9 +46,9 @@ export default function SignIn() {
         error={error?.field('password')}
         onSubmitEditing={submit}
       />
-      <ErrorText>{error && Object.keys(error.errors).length === 0 ? error.message : undefined}</ErrorText>
-      <Button title="Sign in" onPress={submit} loading={loading} disabled={!email || !password} />
-      <Button title="New here? Create an account" variant="link" onPress={() => router.replace('/sign-up')} />
-    </Screen>
+      <AuthError>{error && Object.keys(error.errors).length === 0 ? error.message : undefined}</AuthError>
+      <ArrowButton title="Continue" onPress={submit} loading={loading} disabled={!email || !password} />
+      <AuthLink lead="Don't have an account?" action="Sign Up" onPress={() => router.replace('/sign-up')} />
+    </AuthForm>
   );
 }

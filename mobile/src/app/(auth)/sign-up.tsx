@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 
-import { Button, ErrorText, Field, Screen, Title } from '@/components/ui';
+import { ArrowButton, AuthError, AuthField, AuthForm, AuthLink } from '@/components/auth-ui';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/stores/auth';
 
@@ -26,12 +26,21 @@ export default function SignUp() {
     }
   };
 
+  const lock = { ios: 'lock', android: 'lock', web: 'lock' } as const;
+
   return (
-    <Screen>
-      <Title subtitle="Your partner will join you with an invite later.">Create your account</Title>
-      <Field label="Your name" value={name} onChangeText={setName} autoComplete="name" error={error?.field('name')} />
-      <Field
-        label="Email"
+    <AuthForm title="Create Your Account">
+      <AuthField
+        label="Your name"
+        icon={{ ios: 'person', android: 'person', web: 'person' }}
+        value={name}
+        onChangeText={setName}
+        autoComplete="name"
+        error={error?.field('name')}
+      />
+      <AuthField
+        label="Email address"
+        icon={{ ios: 'envelope', android: 'mail', web: 'mail' }}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
@@ -39,19 +48,19 @@ export default function SignUp() {
         keyboardType="email-address"
         error={error?.field('email')}
       />
-      <Field
-        label="Password"
+      <AuthField
+        label="Password (8+ characters)"
+        icon={lock}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
         autoComplete="new-password"
-        placeholder="At least 8 characters"
         error={error?.field('password')}
       />
-      <Field label="Confirm password" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" />
-      <ErrorText>{error && Object.keys(error.errors).length === 0 ? error.message : undefined}</ErrorText>
-      <Button title="Create account" onPress={submit} loading={loading} disabled={!name || !email || !password} />
-      <Button title="Already have an account? Sign in" variant="link" onPress={() => router.replace('/sign-in')} />
-    </Screen>
+      <AuthField label="Confirm password" icon={lock} value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" />
+      <AuthError>{error && Object.keys(error.errors).length === 0 ? error.message : undefined}</AuthError>
+      <ArrowButton title="Create Account" onPress={submit} loading={loading} disabled={!name || !email || !password} />
+      <AuthLink lead="Already have an account?" action="Sign In" onPress={() => router.replace('/sign-in')} />
+    </AuthForm>
   );
 }

@@ -131,6 +131,39 @@ class AiPlanningTest extends TestCase
         $this->assertStringNotContainsString('Partner A', $reasons);
     }
 
+    public function test_rule_based_plan_has_the_number_of_stops_asked_for(): void
+    {
+        foreach ([2, 3, 4, 5] as $wanted) {
+            $response = $this->generate($this->plan(), ['stops' => $wanted])->assertOk()->assertJsonPath('note', null);
+
+            $stops = $response->json('plan.stops');
+            $this->assertCount($wanted, $stops, "asked for $wanted stops");
+            $this->assertCount($wanted, array_unique(array_column($stops, 'name')));
+            $this->assertLessThanOrEqual(3000, $response->json('plan.totals.estimated'));
+        }
+    }
+
+    public function test_a_shorter_plan_says_why(): void
+    {
+        // Only two cafés and desserts fit this budget outdoors or in, besides the free park.
+        Place::query()->whereIn('name', ['Uptown Cinema', 'Seoul Grill', 'Tapsi Place', 'Fancy Steak'])->delete();
+
+        $response = $this->generate($this->plan(), ['stops' => 5])->assertOk();
+
+        $this->assertCount(3, $response->json('plan.stops'));
+        $this->assertSame('Only 3 spots fit this area and budget, so this plan has 3 stops instead of 5.', $response->json('note'));
+    }
+
+    public function test_ai_answer_with_too_few_stops_is_rejected(): void
+    {
+        config(['ai.gemini.key' => 'g']);
+        Http::fake(['gemini.test/*' => $this->geminiPicks(3)]);
+
+        $response = $this->generate($this->plan(), ['stops' => 4])->assertOk()->assertJsonPath('planner', 'rules');
+
+        $this->assertCount(4, $response->json('plan.stops'));
+    }
+
     public function test_gemini_plan_is_personalized_and_prompt_is_private(): void
     {
         config(['ai.gemini.key' => 'test-key']);
@@ -286,5 +319,98 @@ class AiPlanningTest extends TestCase
             ->assertJsonPath('planner', 'gemini')
             ->assertJsonPath('plan.stops.0.name', 'Seoul Grill')
             ->assertJsonPath('plan.stops.0.ai_reason', 'Ben gets his samgyup fix.');
+    }
+
+    // ---- Solo and groups ---------------------------------------------------------------------
+
+    /** Turns Ana and Ben into a group and adds Cara. */
+    private function makeGroup(): User
+    {
+        $couples = app(CoupleService::class);
+        $couples->setMode($this->ana, 'group');
+        $cara = User::factory()->create(['name' => 'Cara Reyes', 'email' => 'cara@example.com']);
+        $couples->accept($cara, $couples->createInvite($this->ana)->code);
+        $this->likes($cara, ['coffee' => 1, 'desserts' => 2, 'parks' => 1]);
+
+        return $cara;
+    }
+
+    public function test_group_prompt_uses_person_labels_party_size_and_stays_private(): void
+    {
+        $cara = $this->makeGroup();
+        config(['ai.gemini.key' => 'test-key']);
+        Http::fake(['gemini.test/*' => $this->geminiPicks(3, 'Person A, Person B and Person C will love this.')]);
+
+        $planId = $this->plan(['party_size' => 5, 'budget_total' => 5000]);
+        $this->generate($planId)->assertOk()
+            ->assertJsonPath('planner', 'gemini')
+            ->assertJsonPath('plan.party_size', 5)
+            ->assertJsonPath('plan.stops.0.ai_reason', 'Ana, Ben and Cara will love this.');
+
+        Http::assertSent(function (Request $request) {
+            if (! str_contains($request->url(), 'gemini.test')) {
+                return false;
+            }
+            $prompt = json_encode($request->data(), JSON_UNESCAPED_UNICODE);
+
+            return str_contains($prompt, 'Person A likes') && str_contains($prompt, 'Person C likes')
+                && ! str_contains($prompt, 'Partner A')
+                && str_contains($prompt, 'a group of 5 friends')
+                && str_contains($prompt, '₱5,000 total for 5')
+                && str_contains($prompt, 'interests are known for 3 of them')
+                && ! str_contains($prompt, 'Cara') && ! str_contains($prompt, 'cara@example.com');
+        });
+        // Everyone in the group shares one daily AI allowance.
+        $this->actingAs($cara)->getJson('/api/ai/usage')->assertJsonPath('plans_left', config('ai.daily_limits.plan') - 1);
+    }
+
+    public function test_group_rule_based_plan_budgets_per_person_by_party_size(): void
+    {
+        $this->makeGroup();
+        // ₱3,000 for 6 is ₱500 each: the cinema (₱350–600) is still fine, Fancy Steak is not.
+        $response = $this->generate($this->plan(['party_size' => 6]))->assertOk()->assertJsonPath('planner', 'rules');
+
+        $names = array_column($response->json('plan.stops'), 'name');
+        $this->assertNotContains('Fancy Steak', $names);
+        $this->assertStringContainsString('group outing', $response->json('plan.ai_summary'));
+        $this->assertStringNotContainsString('Person ', implode(' ', array_column($response->json('plan.stops'), 'ai_reason')));
+        $this->assertLessThanOrEqual(3000, $response->json('plan.totals.estimated'));
+    }
+
+    public function test_solo_plan_is_planned_for_one(): void
+    {
+        $solo = User::factory()->create(['name' => 'Sol Tan', 'email' => 'sol@example.com']);
+        $solo->preferences()->create([
+            'budget_per_date' => 800, 'vibe' => 3, 'setting' => 'any', 'transport' => 'walk', 'max_travel_km' => 5, 'diet' => [], 'party' => 'solo',
+        ]);
+        $this->likes($solo, ['coffee' => 2, 'movies' => 1, 'bookstores' => 1]);
+        config(['ai.gemini.key' => 'test-key']);
+        Http::fake(['gemini.test/*' => $this->geminiPicks(2, 'Person A gets a quiet coffee.')]);
+
+        $planId = $this->actingAs($solo)->postJson('/api/plans', [
+            'title' => 'Me time', 'date' => '2026-12-05', 'start_time' => '17:00', 'transport' => 'walk',
+        ])->assertCreated()->assertJsonPath('plan.party_size', 1)->json('plan.id');
+
+        $this->actingAs($solo)->postJson("/api/plans/$planId/generate", ['lat' => self::LAT, 'lng' => self::LNG, 'stops' => 2])
+            ->assertOk()->assertJsonPath('plan.stops.0.ai_reason', 'Sol gets a quiet coffee.');
+
+        Http::assertSent(function (Request $request) {
+            if (! str_contains($request->url(), 'gemini.test')) {
+                return false;
+            }
+            $prompt = json_encode($request->data(), JSON_UNESCAPED_UNICODE);
+
+            return str_contains($prompt, 'one person going out on their own')
+                && str_contains($prompt, 'Planning a solo outing for Person A')
+                && str_contains($prompt, '₱800 total for you')
+                && ! str_contains($prompt, 'Person B') && ! str_contains($prompt, 'Sol');
+        });
+
+        // Without AI, the built-in planner talks to one person.
+        config(['ai.gemini.key' => null]);
+        $response = $this->actingAs($solo)->postJson("/api/plans/$planId/generate", ['lat' => self::LAT, 'lng' => self::LNG, 'stops' => 3])
+            ->assertOk()->assertJsonPath('planner', 'rules');
+        $this->assertStringContainsString('solo outing', $response->json('plan.ai_summary'));
+        $this->assertStringNotContainsString('You both', implode(' ', array_column($response->json('plan.stops'), 'ai_reason')));
     }
 }

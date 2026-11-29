@@ -1,19 +1,25 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import { AiPlanner } from '@/components/ai-planner';
-import { DateStrip, DurationStepper, TimeStepper } from '@/components/pickers';
+import { GlassFill } from '@/components/glass';
+import { PartnerViewing, PARTNER_VIEWING_SPACE } from '@/components/partner-viewing';
+import { DatePicker, DurationStepper, PeopleStepper, TimeStepper } from '@/components/pickers';
 import { PlanMap } from '@/components/plan-map';
-import { BackHeader, Body, Button, Card, Chip, ChipRow, ErrorText, Field, Screen, SectionTitle } from '@/components/ui';
+import { BackHeader, Button, Card, Chip, ChipRow, ErrorText, Field, LoadFailed, Screen, SectionTitle, Segmented } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useActiveTheme, useTheme } from '@/hooks/use-theme';
 import { plannerLabel, useTweakStop, type AiResult, type TweakAction } from '@/lib/ai';
 import { ApiError } from '@/lib/api';
+import { categoryIcon } from '@/lib/category-icons';
 import { formatDistance, peso } from '@/lib/places';
 import {
   formatDate,
   formatTime,
+  MAX_PARTY,
+  partyLabel,
   useDeletePlan,
   usePlan,
   usePlanAction,
@@ -24,8 +30,19 @@ import {
 } from '@/lib/plans';
 import { usePlanViewers } from '@/lib/realtime';
 import { useAuth } from '@/stores/auth';
+import { toast } from '@/stores/toast';
 
-const TRANSPORT_ICON = { car: '🚗', commute: '🚌', walk: '🚶' } as const;
+const TRANSPORT: Record<Transport, { label: string; icon: SymbolViewProps['name'] }> = {
+  car: { label: 'Car', icon: { ios: 'car', android: 'directions_car', web: 'directions_car' } },
+  commute: { label: 'Commute', icon: { ios: 'bus', android: 'directions_bus', web: 'directions_bus' } },
+  walk: { label: 'Walk', icon: { ios: 'figure.walk', android: 'directions_walk', web: 'directions_walk' } },
+};
+const SPARKLES: SymbolViewProps['name'] = { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' };
+
+type Tab = 'schedule' | 'map' | 'checklist';
+type Act = (a: { path: string; method?: string; body?: unknown }) => void;
+/** Whether the edit sent to this address is still on its way. */
+type Pending = (path: string) => boolean;
 
 export default function PlanScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,8 +51,11 @@ export default function PlanScreen() {
   const act = usePlanAction(planId);
   const me = useAuth((s) => s.user?.id);
   const viewers = usePlanViewers(planId).filter((v) => v.id !== me);
-  const [aiNote, setAiNote] = useState<string | null>(null);
-  const onAi = (r: AiResult) => setAiNote(r.note ?? `Planned with ${plannerLabel(r.planner)}.`);
+  const [view, setView] = useState<Tab>('schedule');
+  const [editing, setEditing] = useState(false);
+  const [replanning, setReplanning] = useState(false);
+
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   if (plan.isLoading) {
     return (
@@ -47,47 +67,88 @@ export default function PlanScreen() {
   if (!plan.data) {
     return (
       <Screen top>
-        <BackHeader title="Plan" onBack={() => router.replace('/plans')} />
-        <Body>{plan.error instanceof ApiError ? plan.error.message : "Couldn't load this plan."}</Body>
+        <BackHeader title="Plan" onBack={back} />
+        <LoadFailed
+          message={plan.error instanceof ApiError ? plan.error.message : "Couldn't load this plan."}
+          onRetry={() => plan.refetch()}
+        />
       </Screen>
     );
   }
 
   const p = plan.data;
+  const pending: Pending = (path) => act.isPending && act.variables?.path === path;
+  const hasMap = p.stops.some((s) => s.place);
+  const shown = view === 'map' && !hasMap ? 'schedule' : view;
+  const ticked = p.checklist.filter((i) => i.done).length;
+
+  const onAi = (r: AiResult) => {
+    setReplanning(false);
+    toast(r.note ?? `Planned with ${plannerLabel(r.planner)}.`, 'success');
+  };
+
   return (
-    <Screen top>
-      <BackHeader title={p.title} onBack={() => (router.canGoBack() ? router.back() : router.replace('/plans'))} />
-      <Body muted>
-        {formatDate(p.date)} · {formatTime(p.start_time)}
-        {p.totals.end_time ? ` – ${formatTime(p.totals.end_time)}` : ''} · {TRANSPORT_ICON[p.transport]}
-      </Body>
-      {viewers.length ? <Body>💞 {viewers.map((v) => v.name).join(', ')} is looking at this plan too</Body> : null}
-      {p.ai_summary && p.stops.length ? <Body>✨ {p.ai_summary}</Body> : null}
-      {aiNote ? <Body muted>{aiNote}</Body> : null}
+    <View style={{ flex: 1 }}>
+      <Screen top>
+        <BackHeader title={p.title} onBack={back} />
+        <Summary plan={p} editing={editing} onEdit={() => setEditing((v) => !v)} />
+        <ErrorText>{act.error instanceof ApiError ? act.error.message : undefined}</ErrorText>
 
-      {p.stops.length ? <BudgetMeter plan={p} /> : null}
-      <ErrorText>{act.error instanceof ApiError ? act.error.message : undefined}</ErrorText>
-      <Issues plan={p} onAct={act.mutate} />
+        {editing ? (
+          <PlanSettings plan={p} onAct={act.mutate} onClose={() => setEditing(false)} />
+        ) : (
+          <>
+            <Segmented<Tab>
+              role="tab"
+              value={shown}
+              onChange={setView}
+              options={[
+                { value: 'schedule', label: 'Schedule' },
+                ...(hasMap ? [{ value: 'map' as const, label: 'Map' }] : []),
+                { value: 'checklist', label: p.checklist.length ? `Checklist ${ticked}/${p.checklist.length}` : 'Checklist' },
+              ]}
+            />
 
-      {p.stops.length === 0 ? <AiPlanner plan={p} onDone={onAi} /> : null}
+            {shown === 'schedule' ? (
+              replanning ? (
+                <AiPlanner plan={p} onDone={onAi} onCancel={() => setReplanning(false)} />
+              ) : (
+                <>
+                  <Issues plan={p} onAct={act.mutate} pending={pending} />
+                  {p.ai_summary && p.stops.length ? <Summarized text={p.ai_summary} /> : null}
+                  {p.stops.length === 0 ? <AiPlanner plan={p} onDone={onAi} /> : null}
+                  <Timeline plan={p} onAct={act.mutate} pending={pending} onAi={onAi} />
+                  <Actions plan={p} onAct={act.mutate} pending={pending} onReplan={() => setReplanning(true)} />
+                </>
+              )
+            ) : null}
+            {shown === 'map' ? <RouteMap plan={p} /> : null}
+            {shown === 'checklist' ? <Checklist plan={p} onAct={act.mutate} pending={pending} /> : null}
+          </>
+        )}
 
-      {p.stops.some((s) => s.place) ? <RouteMap plan={p} /> : null}
-
-      <Timeline plan={p} onAct={act.mutate} busy={act.isPending} onAi={onAi} />
-
-      {p.stops.length > 0 ? <AiPlanner plan={p} onDone={onAi} /> : null}
-
-      <Checklist plan={p} onAct={act.mutate} />
-      <PlanSettings plan={p} onAct={act.mutate} />
-    </Screen>
+        {/* Room to scroll the last control clear of the partner badge. */}
+        {viewers.length ? <View style={{ height: PARTNER_VIEWING_SPACE }} /> : null}
+      </Screen>
+      <PartnerViewing viewers={viewers} />
+    </View>
   );
 }
 
-type Act = (a: { path: string; method?: string; body?: unknown }) => void;
-
-function BudgetMeter({ plan }: { plan: Plan }) {
+function IconLine({ icon, text }: { icon: SymbolViewProps['name']; text: string }) {
   const c = useTheme();
-  const { estimated, spent } = plan.totals;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <SymbolView name={icon} tintColor={c.primary} size={16} />
+      <Text style={{ color: c.text, fontSize: 14, flexShrink: 1 }}>{text}</Text>
+    </View>
+  );
+}
+
+/** The whole plan at a glance: when, how, what it costs and how far along it is. */
+function Summary({ plan, editing, onEdit }: { plan: Plan; editing: boolean; onEdit: () => void }) {
+  const c = useTheme();
+  const { estimated, spent, stops, stops_done, end_time } = plan.totals;
   const budget = plan.budget_total;
   const used = spent || estimated;
   const ratio = budget ? Math.min(1, used / budget) : 0;
@@ -95,61 +156,95 @@ function BudgetMeter({ plan }: { plan: Plan }) {
 
   return (
     <Card>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ color: c.text, fontWeight: '700' }}>{spent ? `Spent ${peso(spent)}` : `About ${peso(estimated)} for two`}</Text>
-        <Text style={{ color: c.textSecondary }}>{budget ? `Budget ${peso(budget)}` : 'No budget limit'}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two }}>
+        <View style={{ flex: 1, gap: 6 }}>
+          <IconLine icon={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} text={formatDate(plan.date)} />
+          <IconLine
+            icon={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
+            text={`${formatTime(plan.start_time)}${end_time ? ` – ${formatTime(end_time)}` : ''}`}
+          />
+          <IconLine icon={TRANSPORT[plan.transport].icon} text={TRANSPORT[plan.transport].label} />
+          <IconLine
+            icon={{ ios: 'person.2', android: 'group', web: 'group' }}
+            text={plan.party_size === 1 ? 'Just you' : `${plan.party_size} people`}
+          />
+        </View>
+        <Chip label={editing ? 'Close' : 'Edit'} onPress={onEdit} />
       </View>
-      {budget ? (
-        <View style={{ height: 10, borderRadius: Radius.pill, backgroundColor: c.backgroundSelected, overflow: 'hidden' }}>
-          <View style={{ width: `${ratio * 100}%`, height: '100%', backgroundColor: over ? c.danger : c.success }} />
+
+      {stops ? (
+        <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: c.border, paddingTop: Spacing.two }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: Spacing.one }}>
+            <Text style={{ color: c.text, fontWeight: '800' }}>{spent ? `Spent ${peso(spent)}` : `About ${peso(estimated)} ${partyLabel(plan.party_size)}`}</Text>
+            <Text style={{ color: over ? c.danger : c.textSecondary }}>
+              {budget ? `${over ? 'Over ' : ''}Budget ${peso(budget)}` : 'No budget limit'}
+            </Text>
+          </View>
+          {budget ? (
+            <View style={{ height: 8, borderRadius: Radius.pill, backgroundColor: c.backgroundSelected, overflow: 'hidden' }}>
+              <View style={{ width: `${ratio * 100}%`, height: '100%', backgroundColor: over ? c.danger : c.success }} />
+            </View>
+          ) : null}
+          <Text style={{ color: c.textSecondary, fontSize: 13 }}>
+            {stops_done}/{stops} stops done{spent && estimated ? ` · estimate was ${peso(estimated)}` : ''}
+          </Text>
         </View>
       ) : null}
-      <Text style={{ color: c.textSecondary, fontSize: 13 }}>
-        {plan.totals.stops_done}/{plan.totals.stops} stops done
-        {spent && estimated ? ` · estimate was ${peso(estimated)}` : ''}
-      </Text>
     </Card>
   );
 }
 
-function Issues({ plan, onAct }: { plan: Plan; onAct: Act }) {
+function Summarized({ text }: { text: string }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: Spacing.two }}>
+      <SymbolView name={SPARKLES} tintColor={c.primary} size={18} />
+      <Text style={{ flex: 1, color: c.textSecondary, fontSize: 14, lineHeight: 20 }}>{text}</Text>
+    </View>
+  );
+}
+
+function Issues({ plan, onAct, pending }: { plan: Plan; onAct: Act; pending: Pending }) {
   const c = useTheme();
   if (!plan.issues.length) return null;
 
+  const pathOf = (f: PlanIssue['fix']) =>
+    f?.action === 'set_start' ? `/stops/${f.stop_id}` : f?.action === 'auto_schedule' ? `/plans/${plan.id}/auto-schedule` : '';
   const fix = (issue: PlanIssue) => {
     const f = issue.fix;
     if (!f) return;
-    if (f.action === 'set_start') onAct({ path: `/stops/${f.stop_id}`, method: 'PATCH', body: { start_time: f.start_time } });
-    if (f.action === 'auto_schedule') onAct({ path: `/plans/${plan.id}/auto-schedule` });
+    if (f.action === 'set_start') onAct({ path: pathOf(f), method: 'PATCH', body: { start_time: f.start_time } });
+    if (f.action === 'auto_schedule') onAct({ path: pathOf(f) });
     if (f.action === 'add_food') router.push({ pathname: '/plan/add', params: { id: String(plan.id), type: 'food' } });
   };
   const fixLabel = { set_start: 'Fix time', auto_schedule: 'Auto-fit times', add_food: 'Add a food stop' } as const;
 
+  // One card for all of them, so checks don't push the schedule off the screen.
   return (
-    <View style={{ gap: Spacing.two }}>
+    <Card>
+      <SectionTitle>{plan.issues.length === 1 ? '1 thing to check' : `${plan.issues.length} things to check`}</SectionTitle>
       {plan.issues.map((issue, i) => (
-        <View
-          key={i}
-          style={{
-            borderRadius: Radius.md,
-            padding: Spacing.three,
-            gap: Spacing.two,
-            borderWidth: 1,
-            borderColor: issue.severity === 'warning' ? c.danger : c.border,
-            backgroundColor: c.backgroundElement,
-          }}>
-          <Text style={{ color: c.text }}>
-            {issue.severity === 'warning' ? '⚠️ ' : '💡 '}
-            {issue.message}
-          </Text>
+        <View key={i} style={{ gap: Spacing.two, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, paddingTop: i ? Spacing.two : 0 }}>
+          <View style={{ flexDirection: 'row', gap: Spacing.two }}>
+            <SymbolView
+              name={
+                issue.severity === 'warning'
+                  ? { ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' }
+                  : { ios: 'lightbulb', android: 'lightbulb', web: 'lightbulb' }
+              }
+              tintColor={issue.severity === 'warning' ? c.danger : c.primary}
+              size={18}
+            />
+            <Text style={{ flex: 1, color: c.text, fontSize: 14 }}>{issue.message}</Text>
+          </View>
           {issue.fix ? (
-            <View style={{ flexDirection: 'row' }}>
-              <Chip label={fixLabel[issue.fix.action]} selected onPress={() => fix(issue)} />
+            <View style={{ flexDirection: 'row', paddingLeft: 26 }}>
+              <Chip label={fixLabel[issue.fix.action]} selected loading={pending(pathOf(issue.fix))} onPress={() => fix(issue)} />
             </View>
           ) : null}
         </View>
       ))}
-    </View>
+    </Card>
   );
 }
 
@@ -161,32 +256,50 @@ function RouteMap({ plan }: { plan: Plan }) {
     .map((s) => ({ id: s.id, n: s.position + 1, lat: s.place!.lat, lng: s.place!.lng, done: !!s.completed_at }));
 
   return (
-    <View style={{ gap: Spacing.one }}>
-      <View style={{ height: 220, borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: c.border }}>
+    <View style={{ gap: Spacing.two }}>
+      <View style={{ height: 360, borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: c.border }}>
         <PlanMap stops={stops} route={plan.route} dark={dark} primary={c.primary} />
       </View>
       {plan.route?.source === 'estimate' && plan.transport !== 'walk' ? (
         <Text style={{ color: c.textSecondary, fontSize: 12 }}>Travel times are estimates (routing server offline).</Text>
       ) : null}
+      <Card>
+        {plan.stops.filter((s) => s.place).map((s) => (
+          <View key={s.id} style={{ flexDirection: 'row', gap: Spacing.two }}>
+            <Text style={{ color: c.primary, fontWeight: '800', width: 20 }}>{s.position + 1}</Text>
+            <Text numberOfLines={1} style={{ flex: 1, color: c.text }}>{s.name}</Text>
+            <Text style={{ color: c.textSecondary, fontSize: 13 }}>{formatTime(s.start_time)}</Text>
+          </View>
+        ))}
+      </Card>
     </View>
   );
 }
 
-function Timeline({ plan, onAct, busy, onAi }: { plan: Plan; onAct: Act; busy: boolean; onAi: (r: AiResult) => void }) {
+/** The stops in order along a line, with the travel between them. One is open at a time. */
+function Timeline({ plan, onAct, pending, onAi }: { plan: Plan; onAct: Act; pending: Pending; onAi: (r: AiResult) => void }) {
   const c = useTheme();
   const [open, setOpen] = useState<number | null>(null);
+  if (!plan.stops.length) return null;
 
   return (
-    <View style={{ gap: Spacing.two }}>
-      <SectionTitle hint={plan.stops.length ? 'Tap a stop to change its time, length or cost.' : undefined}>Schedule</SectionTitle>
-      {plan.stops.length === 0 ? <Body muted>No stops yet. Add places you saved or find new ones.</Body> : null}
-
+    <View>
+      <Text style={{ color: c.textSecondary, fontSize: 13, marginBottom: Spacing.two }}>Tap a stop to change it.</Text>
       {plan.stops.map((s, i) => (
-        <View key={s.id} style={{ gap: Spacing.two }}>
-          {i > 0 && s.travel_min !== null && s.place ? (
-            <Text style={{ color: c.textSecondary, fontSize: 13, paddingLeft: Spacing.four }}>
-              ↓ {TRANSPORT_ICON[plan.transport]} {s.travel_min} min{s.travel_m ? ` · ${formatDistance(s.travel_m)}` : ''}
-            </Text>
+        <View key={s.id}>
+          {i > 0 ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 32 }}>
+              {/* The line joining two stops, under the middle of their number circles. */}
+              <View style={{ width: 2, alignSelf: 'stretch', marginLeft: 27, backgroundColor: c.primary, opacity: 0.4 }} />
+              {s.travel_min !== null && s.place ? (
+                <>
+                  <SymbolView name={TRANSPORT[plan.transport].icon} tintColor={c.textSecondary} size={16} />
+                  <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+                    {s.travel_min} min{s.travel_m ? ` · ${formatDistance(s.travel_m)}` : ''}
+                  </Text>
+                </>
+              ) : null}
+            </View>
           ) : null}
           <StopCard
             plan={plan}
@@ -194,25 +307,33 @@ function Timeline({ plan, onAct, busy, onAi }: { plan: Plan; onAct: Act; busy: b
             isOpen={open === s.id}
             onToggle={() => setOpen(open === s.id ? null : s.id)}
             onAct={onAct}
+            pending={pending}
             onAi={onAi}
             hasIssue={plan.issues.some((x) => x.stop_id === s.id && x.severity === 'warning')}
           />
         </View>
       ))}
+    </View>
+  );
+}
 
-      <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
-        <View style={{ flex: 1, minWidth: 150 }}>
-          <Button
-            title="＋ Add a stop"
-            onPress={() => router.push({ pathname: '/plan/add', params: { id: String(plan.id) } })}
-          />
-        </View>
-        {plan.stops.length > 1 ? (
-          <View style={{ flex: 1, minWidth: 150 }}>
-            <Button title="Auto-fit times" variant="secondary" loading={busy} onPress={() => onAct({ path: `/plans/${plan.id}/auto-schedule` })} />
+function Actions({ plan, onAct, pending, onReplan }: { plan: Plan; onAct: Act; pending: Pending; onReplan: () => void }) {
+  const autoFit = `/plans/${plan.id}/auto-schedule`;
+  return (
+    <View style={{ gap: Spacing.two }}>
+      <Button title="Add a stop" onPress={() => router.push({ pathname: '/plan/add', params: { id: String(plan.id) } })} />
+      {plan.stops.length ? (
+        <View style={{ flexDirection: 'row', gap: Spacing.two }}>
+          {plan.stops.length > 1 ? (
+            <View style={{ flex: 1 }}>
+              <Button title="Auto-fit times" variant="secondary" loading={pending(autoFit)} onPress={() => onAct({ path: autoFit })} />
+            </View>
+          ) : null}
+          <View style={{ flex: 1 }}>
+            <Button title="Re-plan with AI" variant="secondary" onPress={onReplan} />
           </View>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -223,6 +344,7 @@ function StopCard({
   isOpen,
   onToggle,
   onAct,
+  pending,
   onAi,
   hasIssue,
 }: {
@@ -231,6 +353,7 @@ function StopCard({
   isOpen: boolean;
   onToggle: () => void;
   onAct: Act;
+  pending: Pending;
   onAi: (r: AiResult) => void;
   hasIssue: boolean;
 }) {
@@ -238,17 +361,19 @@ function StopCard({
   const done = !!stop.completed_at;
   const tweak = useTweakStop();
   const tweaks: [TweakAction, string][] = [
-    ['swap', '🔄 Swap'],
-    ['cheaper', '💸 Cheaper'],
-    ...(stop.position > 0 ? [['closer', '📍 Closer'] as [TweakAction, string]] : []),
-    ['romantic', '💞 More romantic'],
-    stop.place?.setting === 'indoor' ? ['outdoor', '🌳 Outdoor'] : ['indoor', '🏠 Indoor'],
+    ['swap', 'Swap'],
+    ['cheaper', 'Cheaper'],
+    ...(stop.position > 0 ? [['closer', 'Closer'] as [TweakAction, string]] : []),
+    ['romantic', 'More romantic'],
+    stop.place?.setting === 'indoor' ? ['outdoor', 'Outdoor'] : ['indoor', 'Indoor'],
   ];
   const [finishing, setFinishing] = useState(false);
   const [spent, setSpent] = useState('');
   const [cost, setCost] = useState(stop.est_cost !== null ? String(stop.est_cost) : '');
   const last = plan.stops.length - 1;
 
+  const completePath = `/stops/${stop.id}/complete`;
+  const saving = pending(completePath) || pending(`/stops/${stop.id}`);
   const patch = (body: object) => onAct({ path: `/stops/${stop.id}`, method: 'PATCH', body });
   const move = (delta: number) => {
     const ids = plan.stops.map((s) => s.id);
@@ -260,79 +385,81 @@ function StopCard({
   return (
     <View
       style={{
-        borderRadius: Radius.lg,
-        borderWidth: 1,
-        borderColor: hasIssue ? c.danger : c.border,
-        backgroundColor: c.backgroundElement,
-        padding: Spacing.three,
-        gap: Spacing.two,
-        opacity: done && !isOpen ? 0.75 : 1,
+        borderRadius: Radius.lg, borderWidth: 1, borderColor: hasIssue ? c.danger : c.glassEdge,
+        overflow: 'hidden', padding: 12, gap: Spacing.three,
       }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${stop.name}`} onPress={onToggle} style={{ flexDirection: 'row', gap: Spacing.three }}>
-        <View
-          style={{
-            width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
-            backgroundColor: done ? c.success : c.primary,
-          }}>
-          <Text style={{ color: c.primaryText, fontWeight: '800' }}>{done ? '✓' : stop.position + 1}</Text>
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: c.textSecondary, fontSize: 13, fontWeight: '600' }}>
-            {formatTime(stop.start_time)} – {formatTime(stop.end_time)}
-          </Text>
-          <Text style={{ color: c.text, fontWeight: '800', fontSize: 16, textDecorationLine: done ? 'line-through' : 'none' }}>
-            {stop.place?.category.emoji ?? '📝'} {stop.name}
-          </Text>
-          <Text style={{ color: c.textSecondary, fontSize: 13 }}>
-            {[
-              stop.place?.category.label,
-              stop.est_cost !== null ? `~${peso(stop.est_cost)} / person` : null,
-              stop.spent_total !== null ? `spent ${peso(stop.spent_total)}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-        </View>
-      </Pressable>
-
-      {stop.ai_reason ? (
-        <Text style={{ color: c.textSecondary, fontStyle: 'italic', fontSize: 14 }}>💡 {stop.ai_reason}</Text>
-      ) : null}
-
-      {!isOpen && !done && !finishing ? (
-        <View style={{ gap: Spacing.two }}>
-          {tweak.isPending ? (
-            <View style={{ flexDirection: 'row', gap: Spacing.two, alignItems: 'center' }}>
-              <ActivityIndicator />
-              <Text style={{ color: c.textSecondary }}>Finding a better fit…</Text>
-            </View>
-          ) : stop.place ? (
-            <ChipRow>
-              {tweaks.map(([action, label]) => (
-                <Chip
-                  key={action}
-                  label={label}
-                  onPress={() => tweak.mutate({ stopId: stop.id, action }, { onSuccess: onAi })}
-                />
-              ))}
-            </ChipRow>
-          ) : null}
-          <ErrorText>{tweak.error instanceof ApiError ? tweak.error.message : undefined}</ErrorText>
-          <View style={{ flexDirection: 'row' }}>
-            <Chip label="✓ Mark done" onPress={() => setFinishing(true)} />
+      <GlassFill />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${stop.name}${hasIssue ? ', needs checking' : ''}. ${isOpen ? 'Close' : 'Change this stop'}`}
+          accessibilityState={{ expanded: isOpen }}
+          onPress={onToggle}
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View
+            style={{
+              width: 32, height: 32, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
+              backgroundColor: done ? c.success : c.primary,
+            }}>
+            <Text style={{ color: c.primaryText, fontWeight: '800' }}>{stop.position + 1}</Text>
           </View>
-        </View>
-      ) : null}
-      {!isOpen && done ? (
-        <View style={{ flexDirection: 'row' }}>
-          <Chip label="Undo" onPress={() => onAct({ path: `/stops/${stop.id}/complete`, method: 'DELETE' })} />
-        </View>
-      ) : null}
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: '600' }}>
+              {formatTime(stop.start_time)} – {formatTime(stop.end_time)}
+              {done ? ' · Done' : ''}
+            </Text>
+            <Text numberOfLines={isOpen ? undefined : 2} style={{ color: c.text, fontWeight: '800', fontSize: 15 }}>
+              {stop.name}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              {stop.place ? <SymbolView name={categoryIcon(stop.place.category.key)} tintColor={c.primary} size={14} /> : null}
+              <Text numberOfLines={1} style={{ flex: 1, color: c.textSecondary, fontSize: 12 }}>
+                {[
+                  stop.place?.category.label ?? 'Your own stop',
+                  stop.spent_total !== null ? `spent ${peso(stop.spent_total)}` : stop.est_cost !== null ? `~${peso(stop.est_cost)} / person` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+          </View>
+          <SymbolView
+            name={
+              isOpen
+                ? { ios: 'chevron.up', android: 'keyboard_arrow_up', web: 'keyboard_arrow_up' }
+                : { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' }
+            }
+            tintColor={c.textSecondary}
+            size={20}
+          />
+        </Pressable>
+        {/* Marking a stop done is the thing you do during the date, so it's one tap from the list. */}
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done, busy: saving }}
+          aria-checked={done}
+          accessibilityLabel={done ? `Mark ${stop.name} not done` : `Mark ${stop.name} done`}
+          disabled={saving}
+          onPress={() => (done ? onAct({ path: completePath, method: 'DELETE' }) : setFinishing((v) => !v))}
+          style={({ pressed }) => ({
+            width: 44, height: 44, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
+            borderWidth: 2, borderColor: done ? c.success : c.border,
+            backgroundColor: done ? c.success : 'transparent', opacity: pressed ? 0.6 : 1,
+          })}>
+          {saving ? (
+            <ActivityIndicator size="small" color={done ? c.primaryText : c.primary} />
+          ) : (
+            <SymbolView name={{ ios: 'checkmark', android: 'check', web: 'check' }} tintColor={done ? c.primaryText : c.textSecondary} size={22} />
+          )}
+        </Pressable>
+      </View>
 
-      {finishing ? (
+      <ErrorText>{tweak.error instanceof ApiError ? tweak.error.message : undefined}</ErrorText>
+
+      {finishing && !done ? (
         <View style={{ gap: Spacing.two }}>
           <Field
-            label="What did you spend here, for two? (optional)"
+            label={`What did you spend here, ${partyLabel(plan.party_size)}? (optional)`}
             value={spent}
             onChangeText={(v) => setSpent(v.replace(/\D/g, '').slice(0, 6))}
             keyboardType="number-pad"
@@ -340,10 +467,10 @@ function StopCard({
           />
           <ChipRow>
             <Chip
-              label="✓ Done"
+              label="Mark done"
               selected
               onPress={() => {
-                onAct({ path: `/stops/${stop.id}/complete`, method: 'PUT', body: spent ? { spent_total: Number(spent) } : {} });
+                onAct({ path: completePath, method: 'PUT', body: spent ? { spent_total: Number(spent) } : {} });
                 setFinishing(false);
               }}
             />
@@ -353,13 +480,39 @@ function StopCard({
       ) : null}
 
       {isOpen ? (
-        <View style={{ gap: Spacing.three, paddingTop: Spacing.two }}>
+        <View style={{ gap: Spacing.three, borderTopWidth: 1, borderTopColor: c.border, paddingTop: Spacing.three }}>
+          {stop.ai_reason ? (
+            <View style={{ flexDirection: 'row', gap: Spacing.two }}>
+              <SymbolView name={SPARKLES} tintColor={c.primary} size={16} />
+              <Text style={{ flex: 1, color: c.textSecondary, fontSize: 13 }}>{stop.ai_reason}</Text>
+            </View>
+          ) : null}
+
+          {stop.place && !done ? (
+            <View style={{ gap: Spacing.two }}>
+              <Text style={{ color: c.text, fontWeight: '700' }}>Find a better fit</Text>
+              <ChipRow>
+                {tweaks.map(([action, label]) => (
+                  <Chip
+                    key={action}
+                    label={label}
+                    loading={tweak.isPending && tweak.variables?.action === action}
+                    // One search at a time.
+                    onPress={() => {
+                      if (!tweak.isPending) tweak.mutate({ stopId: stop.id, action }, { onSuccess: onAi });
+                    }}
+                  />
+                ))}
+              </ChipRow>
+            </View>
+          ) : null}
+
           <View style={{ gap: Spacing.one }}>
-            <Text style={{ color: c.text, fontWeight: '600' }}>Starts at</Text>
+            <Text style={{ color: c.text, fontWeight: '700' }}>Starts at</Text>
             <TimeStepper value={stop.start_time} onChange={(t) => patch({ start_time: t })} />
           </View>
           <View style={{ gap: Spacing.one }}>
-            <Text style={{ color: c.text, fontWeight: '600' }}>How long</Text>
+            <Text style={{ color: c.text, fontWeight: '700' }}>How long</Text>
             <DurationStepper value={stop.duration_min} onChange={(m) => patch({ duration_min: m })} />
           </View>
           <Field
@@ -371,8 +524,8 @@ function StopCard({
             placeholder="Unknown"
           />
           <ChipRow>
-            {stop.position > 0 ? <Chip label="↑ Earlier" onPress={() => move(-1)} /> : null}
-            {stop.position < last ? <Chip label="↓ Later" onPress={() => move(1)} /> : null}
+            {stop.position > 0 ? <Chip label="Move earlier" onPress={() => move(-1)} /> : null}
+            {stop.position < last ? <Chip label="Move later" onPress={() => move(1)} /> : null}
             {stop.place ? (
               <Chip
                 label="Place info"
@@ -383,11 +536,18 @@ function StopCard({
           </ChipRow>
         </View>
       ) : null}
+
+      {tweak.isPending && !isOpen ? (
+        <View style={{ flexDirection: 'row', gap: Spacing.two, alignItems: 'center' }}>
+          <ActivityIndicator color={c.primary} />
+          <Text style={{ color: c.textSecondary }}>Finding a better fit…</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
 
-function Checklist({ plan, onAct }: { plan: Plan; onAct: Act }) {
+function Checklist({ plan, onAct, pending }: { plan: Plan; onAct: Act; pending: Pending }) {
   const c = useTheme();
   const [label, setLabel] = useState('');
   const suggestions = ['Book a table', 'Bring an umbrella', 'Charge phones', 'Bring cash for jeep/tricycle', 'Gift 🎁'].filter(
@@ -415,7 +575,11 @@ function Checklist({ plan, onAct }: { plan: Plan; onAct: Act }) {
                 width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: c.primary,
                 backgroundColor: item.done ? c.primary : 'transparent', alignItems: 'center', justifyContent: 'center',
               }}>
-              {item.done ? <Text style={{ color: c.primaryText, fontWeight: '900' }}>✓</Text> : null}
+              {pending(`/checklist/${item.id}`) ? (
+                <ActivityIndicator size="small" color={item.done ? c.primaryText : c.primary} />
+              ) : item.done ? (
+                <Text style={{ color: c.primaryText, fontWeight: '900' }}>✓</Text>
+              ) : null}
             </View>
             <Text style={{ color: item.done ? c.textSecondary : c.text, textDecorationLine: item.done ? 'line-through' : 'none', flex: 1 }}>
               {item.label}
@@ -440,11 +604,11 @@ function Checklist({ plan, onAct }: { plan: Plan; onAct: Act }) {
           accessibilityLabel="Add a to-do"
           maxLength={200}
           style={{
-            flex: 1, color: c.text, backgroundColor: c.background, borderRadius: Radius.md,
+            flex: 1, minWidth: 0, minHeight: 44, color: c.text, backgroundColor: c.backgroundElement, borderRadius: Radius.md,
             borderWidth: 1, borderColor: c.border, paddingHorizontal: Spacing.three, paddingVertical: 10,
           }}
         />
-        <Chip label="Add" selected onPress={() => add(label)} />
+        <Chip label="Add" selected loading={pending(`/plans/${plan.id}/checklist`)} onPress={() => add(label)} />
       </View>
       {suggestions.length ? (
         <ChipRow>
@@ -457,24 +621,18 @@ function Checklist({ plan, onAct }: { plan: Plan; onAct: Act }) {
   );
 }
 
-function PlanSettings({ plan, onAct }: { plan: Plan; onAct: Act }) {
-  const [open, setOpen] = useState(false);
+function PlanSettings({ plan, onAct, onClose }: { plan: Plan; onAct: Act; onClose: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const del = useDeletePlan();
   const update = (body: object) => onAct({ path: `/plans/${plan.id}`, method: 'PATCH', body });
-  const transports: [Transport, string][] = [
-    ['commute', '🚌 Commute'],
-    ['car', '🚗 Car'],
-    ['walk', '🚶 Walk'],
-  ];
-
-  if (!open) return <Button title="Edit date, time & budget" variant="link" onPress={() => setOpen(true)} />;
+  const transports: Transport[] = ['commute', 'car', 'walk'];
 
   return (
     <Card>
       <SectionTitle>Plan details</SectionTitle>
-      <DateStrip value={plan.date} onChange={(date) => update({ date })} />
+      <DatePicker value={plan.date} onChange={(date) => update({ date })} />
       <TimeStepper value={plan.start_time} onChange={(start_time) => update({ start_time })} />
+      <PeopleStepper value={plan.party_size} max={MAX_PARTY} onChange={(party_size) => update({ party_size })} />
       <ChipRow>
         {[1000, 2000, 3500, 5000, 8000].map((b) => (
           <Chip key={b} label={peso(b)} selected={plan.budget_total === b} onPress={() => update({ budget_total: b })} />
@@ -482,19 +640,19 @@ function PlanSettings({ plan, onAct }: { plan: Plan; onAct: Act }) {
         <Chip label="No limit" selected={plan.budget_total === null} onPress={() => update({ budget_total: null })} />
       </ChipRow>
       <ChipRow>
-        {transports.map(([t, label]) => (
-          <Chip key={t} label={label} selected={plan.transport === t} onPress={() => update({ transport: t })} />
+        {transports.map((t) => (
+          <Chip key={t} label={TRANSPORT[t].label} selected={plan.transport === t} onPress={() => update({ transport: t })} />
         ))}
       </ChipRow>
       <Button
-        title={confirmDelete ? 'Yes, delete this plan for both of us' : 'Delete plan'}
+        title={confirmDelete ? (plan.party_size > 1 ? 'Yes, delete this plan for everyone' : 'Yes, delete this plan') : 'Delete plan'}
         variant="secondary"
         loading={del.isPending}
         onPress={() =>
-          confirmDelete ? del.mutate(plan.id, { onSuccess: () => router.replace('/plans') }) : setConfirmDelete(true)
+          confirmDelete ? del.mutate(plan.id, { onSuccess: () => router.replace('/') }) : setConfirmDelete(true)
         }
       />
-      <Button title="Done" variant="link" onPress={() => setOpen(false)} />
+      <Button title="Done" variant="link" onPress={onClose} />
     </Card>
   );
 }

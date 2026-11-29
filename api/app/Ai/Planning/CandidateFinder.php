@@ -9,8 +9,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Picks a short, varied list of good places for a couple from the database, scored by both
- * partners' interests, budget, opening hours, vibe and distance. Both planners (AI and rules)
+ * Picks a short, varied list of good places for one person, a couple or a group from the database,
+ * scored by everyone's interests, budget, opening hours, vibe and distance. Both planners (AI and rules)
  * choose only from this list, so they can't invent places or pick something unsuitable.
  */
 class CandidateFinder
@@ -106,16 +106,19 @@ class CandidateFinder
 
         $serves = $this->classifier->interests($p->category, $p->cuisine);
         $fits = [];
-        $score = 0.0;
+        $interestScore = 0.0;
         foreach ($ctx->interests as $who => $weights) {
             $w = max(array_map(fn ($s) => $weights[$s] ?? 0, $serves ?: ['']) ?: [0]);
             if ($w > 0) {
-                $score += $w;
+                $interestScore += $w;
                 $fits[$who] = array_values(array_filter($serves, fn ($s) => isset($weights[$s])));
             }
         }
-        if (count($fits) === 2) {
-            $score += 2;   // something they both enjoy
+        // Groups add up more weights; scale them back to a couple's range so distance etc. still count.
+        $score = $interestScore * 2 / max(2, count($ctx->interests));
+        if (count($fits) >= 2) {
+            $score += 2;   // something at least two of them enjoy
+            $score += (count($fits) - 2) * 2 / max(2, count($ctx->interests));   // more so the more people it fits
         }
 
         $km = $p->distance_m / 1000;

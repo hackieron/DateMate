@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { Chip, ChipRow, SectionTitle } from '@/components/ui';
+import { Chip, ChipRow, SectionTitle, Segmented } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import type { Diet, Preferences } from '@/lib/queries';
 
@@ -11,7 +11,20 @@ export const DEFAULT_PREFERENCES: Preferences = {
   transport: 'commute',
   max_travel_km: 10,
   diet: [],
+  party: 'couple',
 };
+
+export const PARTIES = [
+  { value: 'solo', label: 'Just me' },
+  { value: 'couple', label: 'Couple' },
+  { value: 'group', label: 'Group' },
+] as const;
+
+const PARTY_HINT = {
+  solo: 'Plans for one. You can invite a partner or friends later.',
+  couple: 'You and a partner share plans, saved spots and suggestions.',
+  group: 'Up to 10 friends or family share plans, saved spots and suggestions.',
+} as const;
 
 const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;
 
@@ -44,15 +57,34 @@ const DIETS: [Diet, string][] = [
   ['no_spicy', 'Not spicy'],
 ];
 
-export function PreferencesForm({ value, onChange }: { value: Preferences; onChange: (next: Preferences) => void }) {
+/** `askParty` adds "Who are you planning for?" (onboarding only; later it's changed on the People screen). */
+export function PreferencesForm({
+  value,
+  onChange,
+  askParty = false,
+}: {
+  value: Preferences;
+  onChange: (next: Preferences) => void;
+  askParty?: boolean;
+}) {
+  const party = value.party ?? 'couple';
   const set = <K extends keyof Preferences>(key: K, v: Preferences[K]) => onChange({ ...value, [key]: v });
   const toggleDiet = (d: Diet) =>
     set('diet', value.diet.includes(d) ? value.diet.filter((x) => x !== d) : [...value.diet, d]);
 
   return (
     <View style={{ gap: Spacing.four }}>
+      {askParty ? (
+        <View style={{ gap: Spacing.two }}>
+          <SectionTitle hint={PARTY_HINT[party]}>Who are you planning for?</SectionTitle>
+          <Segmented options={[...PARTIES]} value={party} onChange={(v) => set('party', v)} />
+        </View>
+      ) : null}
+
       <View style={{ gap: Spacing.two }}>
-        <SectionTitle hint="For the two of you, food and activities included.">Usual budget per date</SectionTitle>
+        <SectionTitle hint={askParty && party === 'solo' ? 'Just for you, food and activities included.' : 'For everyone going, food and activities included.'}>
+          Usual budget per outing
+        </SectionTitle>
         <ChipRow>
           {BUDGETS.map((b) => (
             <Chip
@@ -66,7 +98,7 @@ export function PreferencesForm({ value, onChange }: { value: Preferences; onCha
       </View>
 
       <View style={{ gap: Spacing.two }}>
-        <SectionTitle>Your date vibe</SectionTitle>
+        <SectionTitle>Your vibe</SectionTitle>
         <ChipRow>
           {VIBES.map(([v, label]) => (
             <Chip key={v} label={label} selected={value.vibe === v} onPress={() => set('vibe', v)} />

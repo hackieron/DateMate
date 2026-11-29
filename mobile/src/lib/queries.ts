@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
 import { queryClient } from '@/lib/query-client';
-import { useAuth, type User } from '@/stores/auth';
+import { useAuth, type Party, type User } from '@/stores/auth';
 
 export type Interest = { id: number; slug: string; name: string; emoji: string };
 export type InterestCategory = { category: string; interests: Interest[] };
@@ -16,6 +16,8 @@ export type Preferences = {
   transport: 'car' | 'commute' | 'walk';
   max_travel_km: number;
   diet: Diet[];
+  /** Who the user plans for while not linked with anyone. */
+  party?: Party;
 };
 
 export type Profile = { user: User; interests: PickedInterest[]; preferences: Preferences | null };
@@ -28,16 +30,29 @@ export type CoupleMember = {
   is_me: boolean;
   interests: (Omit<Interest, 'id'> & { weight: number })[];
 };
+/** A couple (2 people) or a group (up to `max_members`). */
 export type Couple = {
   id: number;
   name: string | null;
   anniversary: string | null;
+  kind: 'couple' | 'group';
+  max_members: number;
+  /** At least two people are in it. */
+  linked: boolean;
+  /** No room for anyone else. */
   complete: boolean;
   members: CoupleMember[];
-  shared_interests: Omit<Interest, 'id'>[];
+  /** Interests at least two people picked, most-picked first. */
+  shared_interests: (Omit<Interest, 'id'> & { count: number })[];
   invite: Invite | null;
 };
-export type InvitePreview = { inviter: { name: string; avatar_url: string | null }; is_own: boolean; expires_at: string };
+export type InvitePreview = {
+  inviter: { name: string; avatar_url: string | null };
+  is_own: boolean;
+  expires_at: string;
+  kind: 'couple' | 'group';
+  member_count: number;
+};
 
 const keys = {
   interests: ['interests'] as const,
@@ -83,13 +98,14 @@ export function useSavePreferences() {
   });
 }
 
-/** Polls while an invite is waiting, so the inviter sees their partner join. */
+/** Polls while an invite is open, so people see others join. */
 export function useCouple() {
   return useQuery({
     queryKey: keys.couple,
     queryFn: () => api<{ couple: Couple | null }>('/couple').then((r) => r.couple),
-    refetchInterval: (q) => (q.state.data && !q.state.data.complete ? 4000 : false),
-    // Keep checking even if the tab/app isn't in front while waiting for a partner.
+    // Fast while waiting for the first person, slower while a group's invite stays open.
+    refetchInterval: (q) => (q.state.data?.invite ? (q.state.data.linked ? 15000 : 4000) : false),
+    // Keep checking even if the tab/app isn't in front while waiting for people to join.
     refetchIntervalInBackground: true,
   });
 }
@@ -120,6 +136,18 @@ export function useAcceptInvite() {
     onSuccess: async ({ couple }) => {
       queryClient.setQueryData(keys.couple, couple);
       await refreshMe();
+    },
+  });
+}
+
+/** Switches between planning solo, as a couple or as a group. */
+export function useSetMode() {
+  return useMutation({
+    mutationFn: (mode: Party) => api<{ user: User; couple: Couple | null }>('/me/mode', { method: 'PUT', body: { mode } }),
+    onSuccess: ({ user, couple }) => {
+      queryClient.setQueryData(keys.couple, couple);
+      queryClient.invalidateQueries({ queryKey: keys.profile });
+      setUser(user);
     },
   });
 }

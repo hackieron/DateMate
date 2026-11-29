@@ -63,7 +63,11 @@ class OsmImporter
         // Places not in this file are gone from OSM (or no longer qualify).
         // Skip pruning for partial files (e.g. one city) so other areas aren't wiped.
         $removed = $prune && $imported > 0
-            ? DB::table('places')->where('seen_at', '<', $startedAt)->orWhereNull('seen_at')->delete()
+            ? DB::table('places')
+                ->where(fn ($q) => $q->where('seen_at', '<', $startedAt)->orWhereNull('seen_at'))
+                // Deleting a place would delete the photos people took of it.
+                ->whereNotIn('id', DB::table('place_photos')->select('place_id'))
+                ->delete()
             : 0;
 
         return compact('imported', 'skipped', 'removed');

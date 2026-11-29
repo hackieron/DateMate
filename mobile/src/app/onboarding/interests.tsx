@@ -6,7 +6,7 @@ import { Title } from '@/components/ui';
 export default function OnboardingInterests() {
   return (
     <InterestsEditor
-      header={<Title subtitle="Step 1 of 2. We use this to suggest dates you'll both enjoy.">What do you love doing?</Title>}
+      header={<Title subtitle="Step 1 of 2. We use this to suggest places you'll enjoy.">What do you love doing?</Title>}
       saveLabel="Next"
       onSaved={() => router.push('/onboarding/preferences')}
     />

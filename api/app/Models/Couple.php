@@ -5,12 +5,21 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
+/**
+ * The people a user plans with: a couple (2) or a group (up to GROUP_MAX). Solo users have none.
+ * The table keeps its original "couples" name; `kind` says which it is.
+ */
 class Couple extends Model
 {
-    public const MAX_MEMBERS = 2;
+    public const KINDS = ['couple', 'group'];
 
-    protected $fillable = ['name', 'anniversary', 'created_by'];
+    public const GROUP_MAX = 10;
+
+    protected $fillable = ['name', 'anniversary', 'created_by', 'kind'];
+
+    protected $attributes = ['kind' => 'couple'];
 
     protected function casts(): array
     {
@@ -30,13 +39,42 @@ class Couple extends Model
         return $this->hasMany(CoupleInvite::class);
     }
 
-    public function isComplete(): bool
+    public function isGroup(): bool
     {
-        return $this->members()->count() >= self::MAX_MEMBERS;
+        return $this->kind === 'group';
     }
 
+    public function maxMembers(): int
+    {
+        return $this->isGroup() ? self::GROUP_MAX : 2;
+    }
+
+    public function memberCount(): int
+    {
+        return $this->members()->count();
+    }
+
+    /** No room for anyone else. */
+    public function isFull(): bool
+    {
+        return $this->memberCount() >= $this->maxMembers();
+    }
+
+    /** At least two people, so plans and favorites are shared. */
+    public function isLinked(): bool
+    {
+        return $this->memberCount() >= 2;
+    }
+
+    /** @return Collection<int, User> */
+    public function othersThan(User $user)
+    {
+        return $this->members->reject(fn (User $m) => $m->id === $user->id)->values();
+    }
+
+    /** The other person in a couple (the first other member of a group). */
     public function partnerOf(User $user): ?User
     {
-        return $this->members->firstWhere(fn (User $m) => $m->id !== $user->id);
+        return $this->othersThan($user)->first();
     }
 }

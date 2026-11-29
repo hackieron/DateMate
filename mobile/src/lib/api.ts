@@ -24,6 +24,11 @@ export function getApiUrl(): string {
   return apiUrl;
 }
 
+/** Full address for a link from the API: uploads are server-relative, outside pictures are already full. */
+export function serverUrl(url: string): string {
+  return url.startsWith('/') ? `${apiUrl}${url}` : url;
+}
+
 export function setApiUrl(url: string | null) {
   apiUrl = url ? clean(url) : DEFAULT_API_URL;
 }
@@ -45,6 +50,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Long enough for the AI planner, which can try more than one provider. */
+const TIMEOUT_MS = 90_000;
+
 let authToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 
@@ -62,6 +70,8 @@ export function setUnauthorizedHandler(handler: () => void) {
 
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   let response: Response;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   try {
     response = await fetch(`${apiUrl}/api${path}`, {
       method: options.method ?? (options.body ? 'POST' : 'GET'),
@@ -71,9 +81,17 @@ export async function api<T>(path: string, options: { method?: string; body?: un
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: abort.signal,
     });
   } catch {
-    throw new ApiError(`Can't reach the DateMate server at ${apiUrl}.`, 0);
+    throw new ApiError(
+      abort.signal.aborted
+        ? 'The server took too long to answer. Check your connection, then try again.'
+        : `Can't reach the DateMate server at ${apiUrl}.`,
+      0,
+    );
+  } finally {
+    clearTimeout(timer);
   }
 
   const data = response.status === 204 ? null : await response.json().catch(() => null);

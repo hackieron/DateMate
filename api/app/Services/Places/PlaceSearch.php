@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
  *   category   comma list of category keys
  *   setting    indoor | outdoor   (places marked "both" match either)
  *   max_price  PHP per person; places with unknown price are kept
- *   match      me | couple        only categories that fit my interests / our shared interests
+ *   match      me | us (or couple)   only categories that fit my interests / the ones we share
  *   open_at    ISO datetime or "now"; drops places known to be closed then (unknown hours are kept)
  *   q          name search
  */
@@ -71,22 +71,23 @@ class PlaceSearch
         return ! $value || $value === 'now' ? Carbon::now($tz) : Carbon::parse($value)->setTimezone($tz);
     }
 
-    /** Interest slugs for "me" or "couple" (shared ones, or both partners' if they share none). */
+    /**
+     * Interest slugs for "me" or "us" ("couple" is the older name for "us"): the ones at least two
+     * people in the couple or group share, or everyone's if nobody shares any.
+     */
     public function interestSlugs(User $user, string $who): array
     {
         $mine = $user->interests()->pluck('slug')->all();
-        if ($who !== 'couple') {
+        $others = $who === 'me' ? collect() : $user->companions();
+        if ($others->isEmpty()) {
             return $mine;
         }
 
-        $partner = $user->couple()?->partnerOf($user);
-        if (! $partner) {
-            return $mine;
-        }
-        $theirs = $partner->interests()->pluck('slug')->all();
-        $shared = array_values(array_intersect($mine, $theirs));
+        $everyone = [$mine, ...$others->map(fn (User $u) => $u->interests()->pluck('slug')->all())];
+        $counts = array_count_values(array_merge(...$everyone));
+        $shared = array_keys(array_filter($counts, fn ($n) => $n >= 2));
 
-        return $shared ?: array_values(array_unique([...$mine, ...$theirs]));
+        return $shared ?: array_keys($counts);
     }
 
     private function list(mixed $value): array

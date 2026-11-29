@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { ServerForm } from '@/components/server-form';
+import { ToastHost } from '@/components/toast';
 import { Button, Screen, Title } from '@/components/ui';
 import { useActiveTheme } from '@/hooks/use-theme';
 import { queryClient } from '@/lib/query-client';
@@ -33,15 +34,18 @@ export default function RootLayout() {
 
   if (status === 'unreachable') {
     return (
-      <ThemeProvider value={navigationTheme}>
-        <Screen>
-          <Title subtitle="You're still signed in. Try again, or enter the server's new address.">
-            Can&apos;t reach the server
-          </Title>
-          <Button title="Try again" onPress={() => hydrate()} />
-          <ServerForm onSaved={() => hydrate()} />
-        </Screen>
-      </ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider value={navigationTheme}>
+          <Screen>
+            <Title subtitle="You're still signed in. Try again, or enter the server's new address.">
+              Can&apos;t reach the server
+            </Title>
+            <Button title="Try again" onPress={() => hydrate()} />
+            <ServerForm onSaved={() => hydrate()} />
+          </Screen>
+          <ToastHost />
+        </ThemeProvider>
+      </QueryClientProvider>
     );
   }
 
@@ -70,6 +74,7 @@ export default function RootLayout() {
           <Stack.Screen name="invite/[token]" />
           <Stack.Screen name="server" />
         </Stack>
+        <ToastHost />
       </ThemeProvider>
     </QueryClientProvider>
   );

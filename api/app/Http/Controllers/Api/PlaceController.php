@@ -8,6 +8,7 @@ use App\Models\Place;
 use App\Models\User;
 use App\Services\Places\OpeningHours;
 use App\Services\Places\PlaceClassifier;
+use App\Services\Places\PlacePhotos;
 use App\Services\Places\PlaceSearch;
 use App\Services\Places\PriceResolver;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,7 @@ class PlaceController extends Controller
     public function __construct(
         private readonly PlaceSearch $search,
         private readonly PlaceClassifier $classifier,
+        private readonly PlacePhotos $photos,
     ) {}
 
     /** Places near a point, closest first. */
@@ -46,7 +48,7 @@ class PlaceController extends Controller
         $rows = $query->offset($offset)->limit(isset($data['open_at']) ? $limit * 4 : $limit + 1)->get();
         $rows = $this->search->filterOpen($rows, $data['open_at'] ?? null);
 
-        $this->prepareResource($request->user(), $data['open_at'] ?? null);
+        $this->prepareResource($request->user(), $data['open_at'] ?? null, $rows->take($limit)->pluck('id')->all());
 
         return response()->json([
             'places' => PlaceResource::collection($rows->take($limit)),
@@ -92,18 +94,20 @@ class PlaceController extends Controller
     {
         $place = Place::query()->withCoordinates()->findOrFail($id);
         $user = $request->user();
-        $this->prepareResource($user, null);
+        $this->prepareResource($user, null, [$place->id]);
         $tz = config('places.timezone');
 
-        $partner = $user->couple()?->partnerOf($user);
+        $companions = $user->companions();
         $savedBy = DB::table('favorites')->where('place_id', $id)
-            ->whereIn('user_id', array_filter([$user->id, $partner?->id]))->pluck('user_id')->all();
+            ->whereIn('user_id', $user->circleIds())->pluck('user_id')->all();
+        $savedByOthers = $companions->filter(fn (User $u) => in_array($u->id, $savedBy, true))->pluck('name')->values();
 
         $interests = $this->classifier->interests($place->category, $place->cuisine);
         $tags = $place->tags ?? [];
 
         return response()->json([
             'place' => new PlaceResource($place),
+            'photos' => $this->photos->forCouple($user, $id),
             'hours' => $place->hours === null ? null : collect(OpeningHours::DAYS)->map(fn ($d) => [
                 'day' => ucfirst($d),
                 'hours' => OpeningHours::describeDay($place->hours, $d),
@@ -122,8 +126,8 @@ class PlaceController extends Controller
             ])),
             'good_for' => DB::table('interests')->whereIn('slug', $interests)->orderBy('sort')->get(['slug', 'name', 'emoji']),
             'saved_by_me' => in_array($user->id, $savedBy, true),
-            'saved_by_partner' => $partner && in_array($partner->id, $savedBy, true),
-            'partner_name' => $partner?->name,
+            // Names of the others in the couple or group who saved it.
+            'saved_by_others' => $savedByOthers,
             'my_price_report' => DB::table('place_price_reports')->where(['place_id' => $id, 'user_id' => $user->id])->value('amount_per_person'),
             'price_reports' => DB::table('place_price_reports')->where('place_id', $id)->count(),
             'osm_url' => 'https://www.openstreetmap.org/'.['n' => 'node', 'w' => 'way', 'r' => 'relation'][$place->osm_type]."/{$place->osm_id}",
@@ -154,12 +158,11 @@ class PlaceController extends Controller
         return response()->json(['favorite' => false]);
     }
 
-    /** Places saved by me or my partner, newest first. */
+    /** Places saved by me or anyone I plan with, newest first. */
     public function favorites(Request $request): JsonResponse
     {
         $user = $request->user();
-        $partner = $user->couple()?->partnerOf($user);
-        $ids = array_filter([$user->id, $partner?->id]);
+        $ids = $user->circleIds();
 
         $places = Place::query()->withCoordinates()
             ->join('favorites', 'favorites.place_id', '=', 'places.id')
@@ -170,12 +173,12 @@ class PlaceController extends Controller
             ->limit(200)
             ->get();
 
-        $this->prepareResource($user, null);
+        $this->prepareResource($user, null, $places->pluck('id')->all());
 
         return response()->json(['places' => $places->map(fn (Place $p) => [
             ...(new PlaceResource($p))->resolve($request),
             'saved_by_me' => (bool) $p->mine,
-            'saved_by_partner' => (bool) $p->theirs,
+            'saved_by_others' => (bool) $p->theirs,
         ])]);
     }
 
@@ -200,17 +203,18 @@ class PlaceController extends Controller
             'category' => ['nullable', 'string', 'max:500'],
             'setting' => ['nullable', Rule::in(['indoor', 'outdoor', 'any'])],
             'max_price' => ['nullable', 'integer', 'min:0'],
-            'match' => ['nullable', Rule::in(['me', 'couple'])],
+            'match' => ['nullable', Rule::in(['me', 'us', 'couple'])],
             'open_at' => ['nullable', 'string', 'max:40'],
             'q' => ['nullable', 'string', 'max:100'],
         ];
     }
 
-    private function prepareResource(User $user, ?string $openAt): void
+    /** @param array<int> $placeIds the places about to be returned */
+    private function prepareResource(User $user, ?string $openAt, array $placeIds): void
     {
-        $partner = $user->couple()?->partnerOf($user);
+        PlaceResource::$photos = $this->photos->covers($user, $placeIds);
         PlaceResource::$now = $this->search->localTime($openAt);
-        PlaceResource::$favorites = DB::table('favorites')->whereIn('user_id', array_filter([$user->id, $partner?->id]))
+        PlaceResource::$favorites = DB::table('favorites')->whereIn('user_id', $user->circleIds())
             ->pluck('place_id')->flip()->map(fn () => true)->all();
     }
 }

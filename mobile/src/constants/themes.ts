@@ -19,6 +19,7 @@ const theme = (id: string, name: string, dark: boolean, v: Values): Theme => ({
 
 /** Selectable themes. Text colors must stay at 4.5:1 or better on all three surfaces. */
 export const THEMES: Theme[] = [
+  theme('blush', 'blush', false, ['#4A0F26', '#6E4F5C', '#FFF2F6', '#FFFFFF', '#FFE0EA', '#F7D3DF', '#A8244C', '#FFFFFF', '#1F6B45', '#A61B1B']),
   { id: 'mulberry_light', name: 'mulberry light', dark: false, colors: Colors.light },
   { id: 'mulberry_dark', name: 'mulberry dark', dark: true, colors: Colors.dark },
   theme('serika_dark', 'serika dark', true, ['#D1D0C5', '#AAACA6', '#323437', '#2C2E31', '#3A3D41', '#46494E', '#E2B714', '#232427', '#8FCB9B', '#FF9A9A']),

@@ -10,6 +10,7 @@ use App\Services\Couples\CoupleService;
 use App\Services\Places\OpeningHours;
 use App\Services\Plans\RoutingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -268,6 +269,68 @@ class PlanTest extends TestCase
             ->assertJsonPath('upcoming.0.title', 'Soon')
             ->assertJsonPath('upcoming.1.title', 'Later')
             ->assertJsonPath('past.0.title', 'Old');
+    }
+
+    public function test_plan_list_without_a_range_is_capped(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 1));
+        foreach (range(1, 8) as $i) {
+            $this->newPlan(['date' => "2026-12-1$i", 'title' => "Next $i"]);
+            $this->newPlan(['date' => "2026-10-1$i", 'title' => "Before $i"]);
+        }
+
+        $this->actingAs($this->ana)->getJson('/api/plans')
+            ->assertJsonCount(6, 'upcoming')->assertJsonPath('upcoming.0.title', 'Next 1')
+            ->assertJsonCount(6, 'past')->assertJsonPath('past.0.title', 'Before 8');
+    }
+
+    public function test_plan_list_for_a_date_range_includes_both_ends_only(): void
+    {
+        foreach (['2026-11-28', '2026-11-29', '2026-12-31', '2027-01-09', '2027-01-10'] as $date) {
+            $this->newPlan(['date' => $date, 'title' => $date]);
+        }
+        $url = '/api/plans?from=2026-11-29&to=2027-01-09';
+
+        $response = $this->actingAs($this->ben)->getJson($url)->assertOk()->assertJsonPath('truncated', false);
+        $this->assertSame(['2026-11-29', '2026-12-31', '2027-01-09'], array_column($response->json('plans'), 'date'));
+        $this->actingAs(User::factory()->create())->getJson($url)->assertJsonCount(0, 'plans');
+    }
+
+    public function test_plan_list_rejects_bad_or_too_long_ranges(): void
+    {
+        $get = fn (string $query) => $this->actingAs($this->ana)->getJson("/api/plans?$query");
+
+        $get('from=2028-01-01&to=2028-12-31')->assertOk();       // a whole leap year
+        $get('from=2028-01-01&to=2029-01-01')->assertJsonValidationErrors('to');
+        $get('from=2026-12-10&to=2026-12-01')->assertJsonValidationErrors('to');
+        $get('from=2026-12-01')->assertJsonValidationErrors('to');
+        $get('from=December&to=2026-12-31')->assertJsonValidationErrors('from');
+    }
+
+    public function test_plan_list_cover_comes_from_a_stop(): void
+    {
+        $plan = $this->newPlan();
+        $this->actingAs($this->ana)->getJson('/api/plans')->assertJsonPath('upcoming.0.cover', null);
+
+        $cafe = $this->place('Café', 'cafe', 14.55, 121.05);
+        $museum = $this->place('Museum', 'museum', 14.551, 121.05);
+        $this->addStop($plan['id'], ['custom_name' => 'Flowers']);
+        $this->addStop($plan['id'], ['place_id' => $cafe->id]);
+        $this->addStop($plan['id'], ['place_id' => $museum->id]);
+        $this->travelTo(now()->setDate(2026, 12, 1));
+
+        // No photos yet: the first spot's type.
+        $this->actingAs($this->ana)->getJson('/api/plans')
+            ->assertJsonPath('upcoming.0.cover', ['category' => 'cafe', 'url' => null, 'credit' => null]);
+
+        DB::table('place_open_photos')->insert([
+            'place_id' => $museum->id, 'url' => 'https://upload.test/museum.jpg', 'author' => 'Juan', 'license' => 'CC BY 4.0',
+            'source_url' => 'https://commons.test/museum', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->actingAs($this->ana)->getJson('/api/plans')
+            ->assertJsonPath('upcoming.0.cover.category', 'museum')
+            ->assertJsonPath('upcoming.0.cover.url', 'https://upload.test/museum.jpg')
+            ->assertJsonPath('upcoming.0.cover.credit', 'Juan · CC BY 4.0 · Wikimedia Commons');
     }
 
     public function test_routing_uses_osrm_when_available(): void

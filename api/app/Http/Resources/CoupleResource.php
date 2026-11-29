@@ -14,26 +14,42 @@ class CoupleResource extends JsonResource
     {
         $this->loadMissing('members.interests');
         $members = $this->members;
-        $complete = $members->count() >= 2;
+        $linked = $members->count() >= 2;
+        $full = $members->count() >= $this->maxMembers();
 
-        // Interests both partners picked, strongest combined weight first.
+        // Interests at least two people picked (for a couple, the ones both picked), picked by the
+        // most people first, then by combined weight.
         $shared = [];
-        if ($complete) {
-            [$a, $b] = [$members[0]->interests->keyBy('id'), $members[1]->interests->keyBy('id')];
-            $shared = $a->intersectByKeys($b)
-                ->sortByDesc(fn ($i) => $i->pivot->weight + $b[$i->id]->pivot->weight)
-                ->map(fn ($i) => ['slug' => $i->slug, 'name' => $i->name, 'emoji' => $i->emoji])
+        if ($linked) {
+            $shared = $members->flatMap(fn (User $m) => $m->interests)
+                ->groupBy('id')
+                ->filter(fn ($picks) => $picks->count() >= 2)
+                ->sortBy([
+                    fn ($a, $b) => $b->count() <=> $a->count(),
+                    fn ($a, $b) => $b->sum('pivot.weight') <=> $a->sum('pivot.weight'),
+                ])
+                ->map(fn ($picks) => [
+                    'slug' => $picks[0]->slug,
+                    'name' => $picks[0]->name,
+                    'emoji' => $picks[0]->emoji,
+                    'count' => $picks->count(),
+                ])
                 ->values();
         }
 
         /** @var CoupleInvite|null $invite */
-        $invite = $complete ? null : $this->invites()->open()->latest('id')->first();
+        $invite = $full ? null : $this->invites()->open()->latest('id')->first();
 
         return [
             'id' => $this->id,
             'name' => $this->name,
             'anniversary' => $this->anniversary?->toDateString(),
-            'complete' => $complete,
+            'kind' => $this->kind,
+            'max_members' => $this->maxMembers(),
+            // At least two people in it.
+            'linked' => $linked,
+            // No room for anyone else (a couple once both partners are in).
+            'complete' => $full,
             'members' => $members->map(fn (User $m) => [
                 'id' => $m->id,
                 'name' => $m->name,

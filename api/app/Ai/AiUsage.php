@@ -6,7 +6,7 @@ use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
-/** Daily AI limits per couple (both partners share one allowance) and the usage log. */
+/** Daily AI limits per couple or group (everyone in it shares one allowance) and the usage log. */
 class AiUsage
 {
     public function remaining(User $user, string $kind): int
@@ -40,8 +40,6 @@ class AiUsage
 
     private function coupleIds(User $user): array
     {
-        $partner = $user->couple()?->partnerOf($user);
-
-        return array_values(array_filter([$user->id, $partner?->id]));
+        return $user->circleIds();
     }
 }

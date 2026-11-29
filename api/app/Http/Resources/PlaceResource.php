@@ -12,7 +12,7 @@ use Illuminate\Support\Carbon;
  *
  * Context passed in through additional():
  *   now        Carbon (Manila time) used for open_now
- *   favorites  list of place ids the user (or partner) saved
+ *   favorites  list of place ids the user (or anyone they plan with) saved
  */
 class PlaceResource extends JsonResource
 {
@@ -20,6 +20,9 @@ class PlaceResource extends JsonResource
 
     /** @var array<int, true> */
     public static array $favorites = [];
+
+    /** @var array<int, array{url: string, credit: ?string, source_url: ?string}> by place id; see PlacePhotos::covers() */
+    public static array $photos = [];
 
     public function toArray(Request $request): array
     {
@@ -47,6 +50,7 @@ class PlaceResource extends JsonResource
             'open_now' => OpeningHours::isOpenAt($this->hours, $now),
             'today_hours' => OpeningHours::describeDay($this->hours, OpeningHours::DAYS[$now->dayOfWeekIso - 1]),
             'favorite' => isset(self::$favorites[$this->id]),
+            'photo' => self::$photos[$this->id] ?? null,
         ];
     }
 }

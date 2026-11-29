@@ -11,7 +11,7 @@ class PlanBroadcaster
 {
     /**
      * Live updates are a nice-to-have: if the WebSocket server (Reverb) is down, the edit
-     * still succeeds and the partner's app picks it up on its next refresh.
+     * still succeeds and the others' apps pick it up on their next refresh.
      */
     public function changed(DatePlan $plan, User $by, string $change = 'updated', ?array $memberIds = null): void
     {

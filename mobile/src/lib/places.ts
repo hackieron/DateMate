@@ -6,6 +6,9 @@ import { queryClient } from '@/lib/query-client';
 
 export type Price = { min: number; max: number; per: 'person' | 'entry' | 'group'; source: string; estimated: boolean };
 
+/** The picture to show for a spot. `credit` and `source_url` are set for Wikimedia photos. */
+export type PlaceCover = { url: string; credit: string | null; source_url: string | null };
+
 export type PlaceSummary = {
   id: number;
   name: string;
@@ -21,10 +24,14 @@ export type PlaceSummary = {
   open_now: boolean | null;
   today_hours: string | null;
   favorite: boolean;
+  /** Absent on places inside a plan. */
+  photo?: PlaceCover | null;
 };
 
 export type PlaceDetails = {
   place: PlaceSummary;
+  /** Yours and those of the people you plan with, newest first. `by` is the uploader's first name. */
+  photos: { id: number; url: string; mine: boolean; by: string }[];
   hours: { day: string; hours: string }[] | null;
   hours_raw: string | null;
   phone: string | null;
@@ -32,8 +39,8 @@ export type PlaceDetails = {
   facts: string[];
   good_for: { slug: string; name: string; emoji: string }[];
   saved_by_me: boolean;
-  saved_by_partner: boolean;
-  partner_name: string | null;
+  /** Names of the others in your couple or group who saved it. */
+  saved_by_others: string[];
   my_price_report: number | null;
   price_reports: number;
   osm_url: string;
@@ -45,7 +52,8 @@ export type PlaceFilters = {
   category?: string[];
   setting?: 'indoor' | 'outdoor';
   max_price?: number;
-  match?: 'me' | 'couple';
+  /** "us": interests shared in your couple or group. */
+  match?: 'me' | 'us';
   open_now?: boolean;
   q?: string;
 };
@@ -79,6 +87,17 @@ export function formatPrice(price: Price | null): string | null {
 export function formatDistance(m: number | null): string | null {
   if (m === null) return null;
   return m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`;
+}
+
+/**
+ * A Google Maps search for a spot, where its photos can be seen. Free and keyless, and only
+ * public place data goes in the link. It's a search, so it can miss or list several branches.
+ */
+export function googleMapsUrl(place: Pick<PlaceSummary, 'name' | 'address' | 'city' | 'lat' | 'lng'>): string {
+  const where = [place.address, place.city].filter(Boolean);
+  // Without an address, the coordinates help find the right branch.
+  const query = where.length ? [place.name, ...where].join(', ') : `${place.name} ${place.lat},${place.lng}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
 export function useCategories() {
@@ -120,7 +139,7 @@ export function useFavorites() {
   return useQuery({
     queryKey: ['favorites'],
     queryFn: () =>
-      api<{ places: (PlaceSummary & { saved_by_me: boolean; saved_by_partner: boolean })[] }>('/favorites').then((r) => r.places),
+      api<{ places: (PlaceSummary & { saved_by_me: boolean; saved_by_others: boolean })[] }>('/favorites').then((r) => r.places),
   });
 }
 
@@ -133,6 +152,20 @@ function refreshAfterPlaceChange(id: number) {
 export function useToggleFavorite(id: number) {
   return useMutation({
     mutationFn: (save: boolean) => api(`/places/${id}/favorite`, { method: save ? 'PUT' : 'DELETE' }),
+    onSuccess: () => refreshAfterPlaceChange(id),
+  });
+}
+
+export function useAddPlacePhoto(id: number) {
+  return useMutation({
+    mutationFn: (image: string) => api(`/places/${id}/photos`, { body: { image } }),
+    onSuccess: () => refreshAfterPlaceChange(id),
+  });
+}
+
+export function useDeletePlacePhoto(id: number) {
+  return useMutation({
+    mutationFn: (photoId: number) => api(`/place-photos/${photoId}`, { method: 'DELETE' }),
     onSuccess: () => refreshAfterPlaceChange(id),
   });
 }

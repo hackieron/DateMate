@@ -11,9 +11,11 @@ class DatePlan extends Model
 {
     public const TRANSPORT = ['car', 'commute', 'walk'];
 
+    public const MAX_PARTY = 20;
+
     public const STATUSES = ['planned', 'in_progress', 'done'];
 
-    protected $fillable = ['created_by', 'title', 'date', 'start_time', 'budget_total', 'transport', 'status', 'notes'];
+    protected $fillable = ['created_by', 'title', 'date', 'start_time', 'budget_total', 'party_size', 'transport', 'status', 'notes'];
 
     protected function casts(): array
     {
@@ -35,13 +37,10 @@ class DatePlan extends Model
         return $this->hasMany(PlanChecklistItem::class, 'plan_id')->orderBy('position');
     }
 
-    /** Ids of the people who can see this plan: its creator and the creator's current partner. */
+    /** Ids of the people who can see this plan: its creator and whoever the creator plans with now. */
     public function memberIds(): array
     {
-        $creator = $this->creator;
-        $partner = $creator?->couple()?->partnerOf($creator);
-
-        return array_values(array_filter([$creator?->id, $partner?->id]));
+        return $this->creator?->circleIds() ?? [];
     }
 
     public function canBeAccessedBy(User $user): bool
@@ -49,10 +48,24 @@ class DatePlan extends Model
         return in_array($user->id, $this->memberIds(), true);
     }
 
-    /** Plans made by the user or their current partner. */
+    /** Plans made by the user or anyone they plan with now (partner or group). */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
-        $partner = $user->couple()?->partnerOf($user);
-        $query->whereIn('created_by', array_filter([$user->id, $partner?->id]));
+        $query->whereIn('created_by', $user->circleIds());
+    }
+
+    /** "for you", "for two" or "for 5": who a total amount covers. */
+    public function partyLabel(): string
+    {
+        return match ($this->partySize()) {
+            1 => 'for you',
+            2 => 'for two',
+            default => 'for '.$this->partySize(),
+        };
+    }
+
+    public function partySize(): int
+    {
+        return max(1, (int) ($this->party_size ?? 2));
     }
 }

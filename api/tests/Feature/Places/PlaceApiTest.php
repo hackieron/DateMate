@@ -177,11 +177,10 @@ class PlaceApiTest extends TestCase
 
         $this->actingAs($this->user)->getJson('/api/favorites')
             ->assertJsonCount(1, 'places')
-            ->assertJsonPath('places.0.saved_by_partner', true)
+            ->assertJsonPath('places.0.saved_by_others', true)
             ->assertJsonPath('places.0.saved_by_me', false);
         $this->actingAs($this->user)->getJson("/api/places/{$place->id}")
-            ->assertJsonPath('saved_by_partner', true)
-            ->assertJsonPath('partner_name', 'Ben')
+            ->assertJsonPath('saved_by_others', ['Ben'])
             ->assertJsonPath('place.favorite', true);
 
         $this->actingAs($partner)->deleteJson("/api/places/{$place->id}/favorite")->assertOk();

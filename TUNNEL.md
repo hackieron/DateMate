@@ -25,11 +25,29 @@ For a permanent server, see DEPLOY.md.
 4. Check it from any browser, even on your phone's mobile data: open `https://THAT-ADDRESS/api/ping`. It should show `{"app":"datemate"}`.
 5. **Leave the window open.** Press **Ctrl+C** in it to stop everything.
 
+It also starts the **web app** at `http://localhost:8081` (or `http://127.0.0.1:8081`) in a minimized **DateMate web** window. It works on this PC only, not through the tunnel, and the first page load can take a while. Pass `-NoWeb` to skip it.
+
 What it runs: Postgres, Redis and routing in Docker; the API, live updates and the background worker with PHP; and a Cloudflare quick tunnel (cloudflared is already installed). Error details are hidden from the public while it runs (`APP_DEBUG=false` for those processes only).
 
 > If the preview servers in Claude Code are already running the API on 8000 or Reverb on 8080, stop them first, or the script's copies can't start.
 
-## Part 2: Build the Android APK (free, in Expo's cloud)
+## Part 2, option A: Build the APK on this PC
+
+This starts the server and builds an APK whose default server is the new tunnel address:
+
+```
+powershell -ExecutionPolicy Bypass -File .\start-server.ps1 -BuildApk                    # x86_64 emulator
+powershell -ExecutionPolicy Bypass -File .\start-server.ps1 -BuildApk -Arch arm64-v8a    # most Android phones
+```
+
+- The build runs in a **new PowerShell window**, so you can watch its progress. It stays open when the build ends. Keep the server window open too.
+- Add `-Install` to install it with `adb` (connect only one emulator or phone).
+- Needs the Android SDK, JDK 17, and ninja 1.12 or newer at `C:\dev\tools\ninja\ninja.exe` (or pass `-Ninja <path>`).
+- The APK is saved as `mobile\android\app\build\outputs\apk\release\DateMate-<arch>.apk`. It's signed with the debug key, so use it for testing only. If an app signed with another key is installed, uninstall it first.
+- A server address saved inside the app wins over the build's default. On the **Server** screen, choose the built-in address.
+- The address changes on every restart. You don't need to rebuild; change it in the app.
+
+## Part 2, option B: Build the APK in Expo's cloud (free)
 
 You need a free Expo account: https://expo.dev/signup
 

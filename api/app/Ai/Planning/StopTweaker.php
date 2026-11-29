@@ -69,7 +69,7 @@ class StopTweaker
 
         if ($this->usage->remaining($user, 'tweak') > 0 && $this->router->available()) {
             $ai = $this->router->run(
-                $this->system(),
+                $this->system($ctx),
                 $this->prompt($ctx, $current, $action, $candidates),
                 ['type' => 'object', 'properties' => ['place_id' => ['type' => 'integer'], 'reason' => ['type' => 'string']], 'required' => ['place_id', 'reason']],
                 function (array $data) use ($candidates, $ctx) {
@@ -153,8 +153,18 @@ class StopTweaker
         return $other ? Place::query()->withCoordinates()->find($other->place_id) : null;
     }
 
-    private function system(): string
+    private function system(PlanningContext $ctx): string
     {
+        if (! $ctx->isCouple()) {
+            [$who, $refer] = $ctx->mode === 'solo' || $ctx->partySize() === 1
+                ? ['someone planning a solo outing', '"Person A" or "you"']
+                : ['a group of friends', '"Person A", "Person B" and so on, or "you all"'];
+
+            return "You help $who in the Philippines adjust one stop of their plan. Pick exactly one place from "
+                .'the list by its #id that best matches the request and their interests. Never invent places. '
+                ."The reason is 1–2 warm sentences about why they'll enjoy it, using $refer.";
+        }
+
         return 'You help a couple in the Philippines adjust one stop of their date plan. Pick exactly one place from '
             .'the list by its #id that best matches the request and the couple\'s interests. Never invent places. '
             .'The reason is 1–2 warm sentences about why they\'ll enjoy it, using "Partner A", "Partner B" or "you both".';
@@ -162,7 +172,7 @@ class StopTweaker
 
     private function prompt(PlanningContext $ctx, ?Place $current, string $action, Collection $candidates): string
     {
-        $interests = collect($ctx->interests)->map(fn ($w, $who) => "Partner $who likes: ".implode(', ', array_keys($w)))->implode("\n");
+        $interests = collect($ctx->interests)->map(fn ($w, $who) => $ctx->label($who).' likes: '.implode(', ', array_keys($w)))->implode("\n");
 
         return implode("\n", [
             'Current stop: '.($current ? "{$current->name} (".config("places.categories.{$current->category}.label").')' : 'a custom stop'),
@@ -171,7 +181,7 @@ class StopTweaker
             $interests,
             '',
             'Options (#id | name | type | price | setting | distance | hours | who it fits):',
-            $candidates->map(fn (Candidate $c) => $c->promptLine())->implode("\n"),
+            $candidates->map(fn (Candidate $c) => $c->promptLine($ctx->isCouple() ? 'Partner' : 'Person'))->implode("\n"),
         ]);
     }
 }

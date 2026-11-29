@@ -24,7 +24,7 @@ return [
 
     'timeout' => 40,
 
-    // Per couple (or per single user) per day, to stay inside free-tier quotas.
+    // Per couple or group (or per solo user) per day, to stay inside free-tier quotas.
     'daily_limits' => [
         'plan' => (int) env('AI_DAILY_PLANS', 5),
         'tweak' => (int) env('AI_DAILY_TWEAKS', 20),

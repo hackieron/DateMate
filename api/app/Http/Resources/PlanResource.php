@@ -26,9 +26,10 @@ class PlanResource extends JsonResource
         $places = Place::query()->withCoordinates()->whereIn('id', $stops->pluck('place_id')->filter())->get()->keyBy('id');
         PlaceResource::$now = null;
         PlaceResource::$favorites = [];
+        PlaceResource::$photos = [];
 
         $validator = app(PlanValidator::class);
-        $estimated = $validator->estimatedTotal($stops);
+        $estimated = $validator->estimatedTotal($stops, $this->partySize());
         $spent = $stops->whereNotNull('spent_total')->sum('spent_total');
 
         return [
@@ -37,6 +38,7 @@ class PlanResource extends JsonResource
             'date' => $this->date->toDateString(),
             'start_time' => substr($this->start_time, 0, 5),
             'budget_total' => $this->budget_total,
+            'party_size' => $this->partySize(),
             'transport' => $this->transport,
             'status' => $this->status,
             'notes' => $this->notes,

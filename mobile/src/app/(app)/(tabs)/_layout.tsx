@@ -1,28 +1,16 @@
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Tabs } from 'expo-router/tabs';
-import type { ColorValue } from 'react-native';
 
-import { useTheme } from '@/hooks/use-theme';
-
-const icon = (name: SymbolViewProps['name']) =>
-  function TabIcon({ color }: { color: ColorValue }) {
-    return <SymbolView name={name} tintColor={color} size={24} />;
-  };
+import { FloatingTabBar, TAB_BAR_SPACE, TabBarSpace } from '@/components/floating-tab-bar';
 
 export default function TabsLayout() {
-  const c = useTheme();
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: c.primary,
-        tabBarInactiveTintColor: c.textSecondary,
-        tabBarStyle: { backgroundColor: c.background, borderTopColor: c.border },
-      }}>
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: icon({ ios: 'house', android: 'home', web: 'home' }) }} />
-      <Tabs.Screen name="explore" options={{ title: 'Explore', tabBarIcon: icon({ ios: 'map', android: 'map', web: 'map' }) }} />
-      <Tabs.Screen name="plans" options={{ title: 'Plans', tabBarIcon: icon({ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }) }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon({ ios: 'person', android: 'person', web: 'person' }) }} />
-    </Tabs>
+    <TabBarSpace.Provider value={TAB_BAR_SPACE}>
+      <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <FloatingTabBar {...props} />}>
+        <Tabs.Screen name="index" options={{ title: 'Home' }} />
+        <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
+        <Tabs.Screen name="saved" options={{ title: 'Saved' }} />
+        <Tabs.Screen name="profile" options={{ title: 'Settings' }} />
+      </Tabs>
+    </TabBarSpace.Provider>
   );
 }

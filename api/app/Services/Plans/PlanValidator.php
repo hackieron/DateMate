@@ -59,12 +59,12 @@ class PlanValidator
         }
 
         if ($plan->budget_total !== null) {
-            $total = $this->estimatedTotal($stops);
+            $total = $this->estimatedTotal($stops, $plan->partySize());
             if ($total > $plan->budget_total) {
                 $over = $total - $plan->budget_total;
                 $issues[] = [
                     'type' => 'over_budget', 'severity' => 'warning', 'stop_id' => null,
-                    'message' => '₱'.number_format($total).' estimated for two is ₱'.number_format($over).' over your ₱'.number_format($plan->budget_total).' budget.',
+                    'message' => '₱'.number_format($total).' estimated '.$plan->partyLabel().' is ₱'.number_format($over).' over your ₱'.number_format($plan->budget_total).' budget.',
                     'fix' => null,
                 ];
             }
@@ -73,7 +73,7 @@ class PlanValidator
         if ($missing = $this->missedMeal($stops)) {
             $issues[] = [
                 'type' => 'no_meal', 'severity' => 'info', 'stop_id' => null,
-                'message' => "Your date runs through $missing but has no food stop.",
+                'message' => "Your plan runs through $missing but has no food stop.",
                 'fix' => ['action' => 'add_food'],
             ];
         }
@@ -81,10 +81,10 @@ class PlanValidator
         return $issues;
     }
 
-    /** Estimated spend for two, PHP. */
-    public function estimatedTotal($stops): int
+    /** Estimated spend for everyone going (stop costs are per person), PHP. */
+    public function estimatedTotal($stops, int $people = 2): int
     {
-        return (int) $stops->sum(fn (PlanStop $s) => ($s->est_cost ?? 0) * 2);
+        return (int) $stops->sum(fn (PlanStop $s) => ($s->est_cost ?? 0) * $people);
     }
 
     /** "lunch" / "dinner" when the plan covers most of that window without a meal stop. */

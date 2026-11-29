@@ -6,6 +6,9 @@ import { api, ApiError, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
 import { loadServerUrl } from '@/lib/server';
 import { queryClient } from '@/lib/query-client';
 
+/** Planning alone, as a couple, or as a group. */
+export type Party = 'solo' | 'couple' | 'group';
+
 export type User = {
   id: number;
   name: string;
@@ -15,7 +18,10 @@ export type User = {
   birthday: string | null;
   has_password: boolean;
   onboarded: boolean;
+  /** Linked with at least one other person (a partner, or others in a group). */
   has_partner: boolean;
+  /** Who the user plans for. */
+  mode: Party;
 };
 
 type AuthResponse = { token: string; user: User };

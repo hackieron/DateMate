@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, TextInput, View } from 'react-native';
 
-import { PlaceRow } from '@/components/place-row';
+import { PlaceLayoutSwitch, PlaceList, PlaceRow } from '@/components/place-row';
 import { BackHeader, Body, Button, Chip, ChipRow, ErrorText, Field, Screen } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,7 +40,7 @@ export default function AddStop() {
   const center = lastPlace ? { lat: lastPlace.lat, lng: lastPlace.lng } : DEFAULT_CENTER;
   const nearby = useNearbyPlaces(tab === 'nearby' ? center : null, 3, {
     q,
-    match: forUs ? (hasPartner ? 'couple' : 'me') : undefined,
+    match: forUs ? (hasPartner ? 'us' : 'me') : undefined,
     category: food ? FOOD : undefined,
   });
   const favorites = useFavorites();
@@ -52,13 +52,20 @@ export default function AddStop() {
     !places ? (
       <ActivityIndicator />
     ) : places.length ? (
-      places.map((p) => (
-        <PlaceRow
-          key={p.id}
-          place={{ ...p, name: inPlan.has(p.id) ? `${p.name} (already in plan)` : p.name }}
-          onPress={() => pick({ place_id: p.id })}
+      <View style={{ gap: Spacing.two }}>
+        <View style={{ alignSelf: 'flex-end' }}>
+          <PlaceLayoutSwitch />
+        </View>
+        <PlaceList
+          places={places}
+          render={(p) => (
+            <PlaceRow
+              place={{ ...p, name: inPlan.has(p.id) ? `${p.name} (already in plan)` : p.name }}
+              onPress={() => pick({ place_id: p.id })}
+            />
+          )}
         />
-      ))
+      </View>
     ) : (
       <Body muted>{empty}</Body>
     );

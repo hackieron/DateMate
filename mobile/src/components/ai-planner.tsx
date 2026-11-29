@@ -1,38 +1,57 @@
 import * as Location from 'expo-location';
-import { useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { useState, type ReactNode } from 'react';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
-import { Body, Button, Card, Chip, ChipRow, ErrorText, SectionTitle } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
+import { ArrowAction, Body, Button, Card, Chip, ErrorText, Segmented } from '@/components/ui';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { AREAS, plannerLabel, useAiUsage, useGeneratePlan, type AiResult } from '@/lib/ai';
 import { ApiError } from '@/lib/api';
 import type { Plan } from '@/lib/plans';
+import { useAuth } from '@/stores/auth';
 import { useProfile } from '@/lib/queries';
 
 const VIBES = [
-  [2, '😌 Chill'],
-  [3, '✨ Balanced'],
-  [4, '🔥 Adventurous'],
-] as const;
+  { value: 2, label: 'Chill' },
+  { value: 3, label: 'Balanced' },
+  { value: 4, label: 'Adventurous' },
+];
+type Setting = 'any' | 'indoor' | 'outdoor';
+const SETTINGS: { value: Setting; label: string }[] = [
+  { value: 'any', label: 'Either' },
+  { value: 'indoor', label: 'Indoor' },
+  { value: 'outdoor', label: 'Outdoor' },
+];
+const STOPS = [2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }));
 
 /**
  * "Plan it for us": pick an area, vibe and number of stops; the server proposes a full date.
- * On a plan that already has stops it replaces them, so it starts collapsed there.
+ * On a plan that already has stops it replaces them.
  */
-export function AiPlanner({ plan, onDone }: { plan: Plan; onDone: (result: AiResult) => void }) {
+export function AiPlanner({
+  plan,
+  onDone,
+  onCancel,
+}: {
+  plan: Plan;
+  onDone: (result: AiResult) => void;
+  /** Leave out when there's nothing to go back to. */
+  onCancel?: () => void;
+}) {
   const c = useTheme();
+  const solo = useAuth((s) => s.user?.mode === 'solo') || plan.party_size === 1;
+  const group = plan.party_size > 2;
   const prefs = useProfile().data?.preferences;
   const usage = useAiUsage();
   const generate = useGeneratePlan(plan.id);
   const hasStops = plan.stops.length > 0;
 
-  const [open, setOpen] = useState(!hasStops);
   const [area, setArea] = useState<{ key: string; label: string; lat: number; lng: number }>(AREAS[0]);
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState<string>();
   const [vibe, setVibe] = useState<number | null>(null);
-  const [setting, setSetting] = useState<'indoor' | 'outdoor' | undefined>(undefined);
+  const [setting, setSetting] = useState<Setting>('any');
   const [stops, setStops] = useState(3);
 
   const vibeValue = vibe ?? (prefs?.vibe && prefs.vibe <= 2 ? 2 : prefs?.vibe && prefs.vibe >= 4 ? 4 : 3);
@@ -52,69 +71,67 @@ export function AiPlanner({ plan, onDone }: { plan: Plan; onDone: (result: AiRes
     }
   };
 
-  if (!open) {
-    return <Button title="✨ Re-plan this date with AI" variant="secondary" onPress={() => setOpen(true)} />;
-  }
+  const submit = () =>
+    generate.mutate(
+      { lat: area.lat, lng: area.lng, stops, vibe: vibeValue, setting: setting === 'any' ? undefined : setting },
+      { onSuccess: onDone },
+    );
 
   return (
     <Card>
-      <SectionTitle hint="Picks spots you'll both enjoy, in budget, open at the right time, and close together.">
-        ✨ Plan it for us
-      </SectionTitle>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
+        <View
+          style={{
+            width: 44, height: 44, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
+            backgroundColor: c.backgroundSelected,
+          }}>
+          <SymbolView name={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }} tintColor={c.primary} size={22} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, fontWeight: '800' }}>{solo ? 'Plan it for me' : 'Plan it for us'}</Text>
+          <Text style={{ color: c.textSecondary, fontSize: 13 }}>{solo
+              ? 'Picks spots you’ll enjoy that are in budget, open and close together.'
+              : group
+                ? 'Picks spots your group will enjoy that are in budget, open and close together.'
+                : 'Picks spots you’ll both enjoy that are in budget, open and close together.'}</Text>
+        </View>
+      </View>
 
-      <Text style={{ color: c.text, fontWeight: '600' }}>Where?</Text>
-      <ChipRow>
-        <Chip label={locating ? 'Locating…' : '📍 Near me'} selected={area.key === 'me'} onPress={locateMe} />
-        {AREAS.map((a) => (
-          <Chip key={a.key} label={a.label} selected={area.key === a.key} onPress={() => setArea(a)} />
-        ))}
-      </ChipRow>
-      <ErrorText>{locError}</ErrorText>
+      <Group title="Where" icon={{ ios: 'mappin', android: 'location_on', web: 'location_on' }}>
+        {/* One line that scrolls, so eight areas don't take half the screen. */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: Spacing.two, alignItems: 'center' }}>
+          <Chip label="Near me" loading={locating} selected={area.key === 'me'} onPress={locateMe} />
+          {AREAS.map((a) => (
+            <Chip key={a.key} label={a.label} selected={area.key === a.key} onPress={() => setArea(a)} />
+          ))}
+        </ScrollView>
+        <ErrorText>{locError}</ErrorText>
+      </Group>
 
-      <Text style={{ color: c.text, fontWeight: '600' }}>Vibe</Text>
-      <ChipRow>
-        {VIBES.map(([v, label]) => (
-          <Chip key={v} label={label} selected={vibeValue === v} onPress={() => setVibe(v)} />
-        ))}
-      </ChipRow>
+      <Group title="Vibe" icon={{ ios: 'heart', android: 'favorite', web: 'favorite' }}>
+        <Segmented options={VIBES} value={vibeValue} onChange={setVibe} />
+      </Group>
 
-      <Text style={{ color: c.text, fontWeight: '600' }}>Setting & stops</Text>
-      <ChipRow>
-        <Chip label="In or out" selected={!setting} onPress={() => setSetting(undefined)} />
-        <Chip label="🏠 Indoor (rainy day)" selected={setting === 'indoor'} onPress={() => setSetting('indoor')} />
-        <Chip label="🌳 Outdoor" selected={setting === 'outdoor'} onPress={() => setSetting('outdoor')} />
-      </ChipRow>
-      <ChipRow>
-        {[2, 3, 4, 5].map((n) => (
-          <Chip key={n} label={`${n} stops`} selected={stops === n} onPress={() => setStops(n)} />
-        ))}
-      </ChipRow>
+      <Group title="Setting" icon={{ ios: 'sun.max', android: 'wb_sunny', web: 'wb_sunny' }}>
+        <Segmented options={SETTINGS} value={setting} onChange={setSetting} />
+      </Group>
+
+      <Group title="Number of stops" icon={{ ios: 'list.number', android: 'format_list_numbered', web: 'format_list_numbered' }}>
+        <Segmented options={STOPS} value={stops} onChange={setStops} />
+      </Group>
 
       {hasStops ? <Body muted>This replaces the current stops. Your checklist stays.</Body> : null}
       <ErrorText>{generate.error instanceof ApiError ? generate.error.message : undefined}</ErrorText>
 
       {generate.isPending ? (
-        <View style={{ flexDirection: 'row', gap: Spacing.two, alignItems: 'center', justifyContent: 'center', paddingVertical: Spacing.two }}>
-          <ActivityIndicator />
-          <Body muted>Planning your date…</Body>
+        <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', gap: Spacing.two, alignItems: 'center', justifyContent: 'center', minHeight: 60 }}>
+          <ActivityIndicator color={c.primary} />
+          <Text style={{ color: c.text, flexShrink: 1 }}>Planning your date. This can take a little while.</Text>
         </View>
       ) : (
-        <Button
-          title={hasStops ? 'Re-plan with AI' : 'Plan it for us ✨'}
-          onPress={() =>
-            generate.mutate(
-              { lat: area.lat, lng: area.lng, stops, vibe: vibeValue, setting },
-              {
-                onSuccess: (result) => {
-                  setOpen(false);
-                  onDone(result);
-                },
-              },
-            )
-          }
-        />
+        <ArrowAction title={hasStops ? 'Re-plan with AI' : 'Plan it for us'} onPress={submit} />
       )}
-      {hasStops ? <Button title="Cancel" variant="link" onPress={() => setOpen(false)} /> : null}
+      {onCancel && !generate.isPending ? <Button title="Cancel" variant="link" onPress={onCancel} /> : null}
 
       {usage.data ? (
         <Text style={{ color: c.textSecondary, fontSize: 12, textAlign: 'center' }}>
@@ -124,5 +141,18 @@ export function AiPlanner({ plan, onDone }: { plan: Plan; onDone: (result: AiRes
         </Text>
       ) : null}
     </Card>
+  );
+}
+
+function Group({ title, icon, children }: { title: string; icon: SymbolViewProps['name']; children: ReactNode }) {
+  const c = useTheme();
+  return (
+    <View style={{ gap: Spacing.two }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <SymbolView name={icon} tintColor={c.primary} size={16} />
+        <Text style={{ color: c.text, fontWeight: '700', fontSize: 14 }}>{title}</Text>
+      </View>
+      {children}
+    </View>
   );
 }

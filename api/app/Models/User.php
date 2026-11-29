@@ -2,16 +2,18 @@
 
 namespace App\Models;
 
+use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
+    /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
     /**
@@ -56,7 +58,7 @@ class User extends Authenticatable
         return $this->email_verified_at !== null;
     }
 
-    /** Active couple (a user has at most one). */
+    /** Active couple or group (a user has at most one). */
     public function couples(): BelongsToMany
     {
         return $this->belongsToMany(Couple::class, 'couple_members')->withPivot('joined_at');
@@ -65,6 +67,43 @@ class User extends Authenticatable
     public function couple(): ?Couple
     {
         return $this->couples()->first();
+    }
+
+    /** Everyone else the user plans with (their partner, or the rest of their group). */
+    public function companions(): Collection
+    {
+        return $this->couple()?->othersThan($this) ?? collect();
+    }
+
+    /** The user plus everyone they plan with. Plans, favorites, photos and AI limits are shared by these. */
+    public function circleIds(): array
+    {
+        return [$this->id, ...$this->companions()->pluck('id')->all()];
+    }
+
+    /**
+     * Who the user plans for: the kind of couple or group they are linked in, otherwise the choice in
+     * their preferences (a couple or group still waiting for people to join, or solo).
+     */
+    public function mode(): string
+    {
+        $couple = $this->couple();
+        if ($couple?->isLinked()) {
+            return $couple->kind;
+        }
+
+        // A fresh read: the cached relation may be from before the preferences were saved.
+        return $this->preferences()->value('party') ?? ($couple?->kind ?? 'couple');
+    }
+
+    /** How many people a new plan is for, by default. */
+    public function defaultPartySize(): int
+    {
+        return match ($this->mode()) {
+            'solo' => 1,
+            'group' => max(3, $this->couple()?->memberCount() ?? 0),
+            default => 2,
+        };
     }
 
     public function interests(): BelongsToMany

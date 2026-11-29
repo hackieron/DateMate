@@ -6,9 +6,9 @@ use App\Models\User;
 use Illuminate\Database\Seeder;
 
 /**
- * Two verified test accounts for trying the partner flow locally, without sending real email.
+ * Verified test accounts for trying the couple and group flows locally, without sending real email.
  * Run with: php artisan db:seed --class=DevUserSeeder
- * Sign in as ana@datemate.test or ben@datemate.test, password: password
+ * Sign in as ana@, ben@, cara@, dan@, eli@ or fay@datemate.test, password: password
  */
 class DevUserSeeder extends Seeder
 {
@@ -18,7 +18,7 @@ class DevUserSeeder extends Seeder
             return;
         }
 
-        foreach (['Ana' => 'ana@datemate.test', 'Ben' => 'ben@datemate.test'] as $name => $email) {
+        foreach (['Ana' => 'ana@datemate.test', 'Ben' => 'ben@datemate.test', 'Cara' => 'cara@datemate.test', 'Dan' => 'dan@datemate.test', 'Eli' => 'eli@datemate.test', 'Fay' => 'fay@datemate.test'] as $name => $email) {
             User::updateOrCreate(['email' => $email], [
                 'name' => $name,
                 'password' => 'password',

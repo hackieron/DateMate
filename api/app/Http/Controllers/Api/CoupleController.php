@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CoupleResource;
 use App\Http\Resources\InviteResource;
+use App\Http\Resources\UserResource;
+use App\Models\UserPreference;
 use App\Services\Couples\CoupleException;
 use App\Services\Couples\CoupleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class CoupleController extends Controller
 {
@@ -24,7 +27,7 @@ class CoupleController extends Controller
 
     public function update(Request $request): JsonResponse
     {
-        $couple = $request->user()->couple() ?? throw new CoupleException('You are not in a couple yet.', 404);
+        $couple = $request->user()->couple() ?? throw new CoupleException('You are not in a couple or group yet.', 404);
 
         $couple->update($request->validate([
             'name' => ['nullable', 'string', 'max:60'],
@@ -48,6 +51,8 @@ class CoupleController extends Controller
         return response()->json([
             'inviter' => ['name' => $invite->inviter->name, 'avatar_url' => $invite->inviter->avatar_url],
             'is_own' => $invite->inviter_id === $request->user()->id,
+            'kind' => $invite->couple->kind,
+            'member_count' => $invite->couple->memberCount(),
             'expires_at' => $invite->expires_at->toIso8601String(),
         ]);
     }
@@ -59,6 +64,22 @@ class CoupleController extends Controller
         $couple = $this->couples->accept($request->user(), trim($data['invite']));
 
         return response()->json(['couple' => new CoupleResource($couple->fresh())]);
+    }
+
+    /** Solo, couple or group. Returns the fresh user and couple. */
+    public function mode(Request $request): JsonResponse
+    {
+        $data = $request->validate(['mode' => ['required', Rule::in(UserPreference::PARTIES)]]);
+        $user = $request->user();
+
+        $this->couples->setMode($user, $data['mode']);
+        $user->unsetRelation('preferences');
+        $couple = $user->couple();
+
+        return response()->json([
+            'user' => new UserResource($user),
+            'couple' => $couple ? new CoupleResource($couple) : null,
+        ]);
     }
 
     public function leave(Request $request): JsonResponse

@@ -57,7 +57,8 @@ final class Candidate
     }
 
     /** One line for the AI prompt. No names, emails or home locations. */
-    public function promptLine(): string
+    /** @param  string  $prefix  "Partner" for couples, "Person" for solo and groups */
+    public function promptLine(string $prefix = 'Partner'): string
     {
         $price = $this->pricePp
             ? ($this->pricePp['max'] === 0 ? 'free' : "₱{$this->pricePp['min']}–{$this->pricePp['max']}/person".($this->priceEstimated ? ' (est.)' : ''))
@@ -67,7 +68,7 @@ final class Candidate
             false => 'opens later',
             null => 'hours unknown',
         };
-        $fits = collect($this->fits)->map(fn ($slugs, $who) => "Partner $who: ".implode(', ', $slugs))->implode('; ');
+        $fits = collect($this->fits)->map(fn ($slugs, $who) => "$prefix $who: ".implode(', ', $slugs))->implode('; ');
 
         return sprintf(
             '#%d | %s | %s%s | %s | %s | %.1f km | %s%s',

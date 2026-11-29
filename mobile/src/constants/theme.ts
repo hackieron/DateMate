@@ -48,4 +48,26 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const Radius = { sm: 6, md: 10, lg: 14, pill: 999 } as const;
+export const Radius = { sm: 6, md: 10, lg: 14, xl: 22, pill: 999 } as const;
+
+/** The pink look of the signed-out screens. Fixed: these don't follow the theme picker. */
+export const Brand = {
+  background: '#FFE4ED',
+  blob: '#FFD3E1',
+  blobDeep: '#FFC2D5',
+  sheet: '#FFF5F8',
+  field: 'rgba(255, 255, 255, 0.7)',
+  glassEdge: 'rgba(255, 255, 255, 0.9)',
+  fieldBorder: '#F7D3DF',
+  ink: '#6E1535',
+  muted: '#6E4F5C',
+  accent: '#BE2159',
+  accentSoft: '#E4557F',
+  button: '#A8244C',
+  buttonDeep: '#74213F',
+  buttonText: '#FFFFFF',
+  dotIdle: '#F29BB6',
+  danger: '#A61B1B',
+  /** Behind text laid over a photo. */
+  scrim: 'rgba(0, 0, 0, 0.65)',
+} as const;

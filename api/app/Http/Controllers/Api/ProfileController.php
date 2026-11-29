@@ -7,12 +7,16 @@ use App\Http\Resources\UserResource;
 use App\Models\Interest;
 use App\Models\User;
 use App\Models\UserPreference;
+use App\Services\Couples\CoupleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ProfileController extends Controller
 {
+    public function __construct(private readonly CoupleService $couples) {}
+
     /** All interests, grouped by category, in display order. */
     public function interests(): JsonResponse
     {
@@ -56,9 +60,19 @@ class ProfileController extends Controller
             'max_travel_km' => ['required', 'integer', 'between:1,100'],
             'diet' => ['present', 'array'],
             'diet.*' => ['string', 'distinct', Rule::in(UserPreference::DIETS)],
+            'party' => ['sometimes', Rule::in(UserPreference::PARTIES)],
         ]);
 
-        $request->user()->preferences()->updateOrCreate([], $data);
+        $user = $request->user();
+        $party = $data['party'] ?? null;
+        unset($data['party']);
+        DB::transaction(function () use ($user, $data, $party) {
+            $user->preferences()->updateOrCreate([], $data);
+            if ($party !== null) {
+                $this->couples->setMode($user, $party);
+            }
+        });
+        $user->unsetRelation('preferences');
 
         return response()->json($this->profile($request->user()));
     }
@@ -77,7 +91,7 @@ class ProfileController extends Controller
                 'weight' => $i->pivot->weight,
             ])->values(),
             'preferences' => $user->preferences?->only([
-                'budget_per_date', 'vibe', 'setting', 'transport', 'max_travel_km', 'diet',
+                'budget_per_date', 'vibe', 'setting', 'transport', 'max_travel_km', 'diet', 'party',
             ]),
         ];
     }

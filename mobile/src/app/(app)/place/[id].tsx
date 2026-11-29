@@ -3,15 +3,16 @@ import { useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Text, View } from 'react-native';
 
 import { AddToPlan } from '@/components/add-to-plan';
-import { BackHeader, Body, Button, Card, Chip, ChipRow, ErrorText, Field, Screen, SectionTitle } from '@/components/ui';
+import { PlaceGallery } from '@/components/place-gallery';
+import { BackHeader, Body, Button, Card, Chip, ChipRow, ErrorText, Field, LoadFailed, Screen, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
-import { formatPrice, peso, usePlace, useReportPrice, useToggleFavorite } from '@/lib/places';
+import { formatPrice, googleMapsUrl, peso, usePlace,useReportPrice, useToggleFavorite } from '@/lib/places';
 
 const SETTING = { indoor: '🏠 Indoor', outdoor: '🌳 Outdoor', both: '🏠🌳 Indoor & outdoor' } as const;
 const SOURCE = {
-  reports: 'Based on what couples paid',
+  reports: 'Based on what people paid',
   osm: 'From the map listing',
   brand: 'Typical for this chain',
   category: 'Typical for this kind of place',
@@ -37,7 +38,10 @@ export default function PlaceScreen() {
     return (
       <Screen top>
         <BackHeader title="Place" onBack={router.back} />
-        <Body>{details.error instanceof ApiError ? details.error.message : "Couldn't load this place."}</Body>
+        <LoadFailed
+          message={details.error instanceof ApiError ? details.error.message : "Couldn't load this place."}
+          onRetry={() => details.refetch()}
+        />
       </Screen>
     );
   }
@@ -54,6 +58,9 @@ export default function PlaceScreen() {
   return (
     <Screen top>
       <BackHeader title="" onBack={router.back} />
+
+      <PlaceGallery details={d} />
+      <Button title="See photos on Google Maps" variant="secondary" onPress={() => Linking.openURL(googleMapsUrl(p))} />
 
       <View style={{ gap: Spacing.one }}>
         <Text style={{ fontSize: 40 }}>{p.category.emoji}</Text>
@@ -77,7 +84,7 @@ export default function PlaceScreen() {
         loading={favorite.isPending}
         onPress={() => favorite.mutate(!d.saved_by_me)}
       />
-      {d.saved_by_partner ? <Body muted>💞 {d.partner_name} saved this too.</Body> : null}
+      {d.saved_by_others.length ? <Body muted>💞 {names(d.saved_by_others)} saved this too.</Body> : null}
 
       <AddToPlan placeId={p.id} />
 
@@ -118,7 +125,7 @@ export default function PlaceScreen() {
       ) : null}
 
       <Card>
-        <SectionTitle hint="Your answer helps other couples plan. Prices from 3+ couples replace the estimate.">
+        <SectionTitle hint="Your answer helps others plan. Prices from 3+ people replace the estimate.">
           Been here? What did you spend per person?
         </SectionTitle>
         {d.my_price_report !== null ? <Body muted>You said {peso(d.my_price_report)}. You can update it.</Body> : null}
@@ -152,4 +159,9 @@ export default function PlaceScreen() {
       </View>
     </Screen>
   );
+}
+
+/** "Ben", "Ben and Cara", "Ben, Cara and Dan". */
+function names(list: string[]) {
+  return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : (list[0] ?? '');
 }

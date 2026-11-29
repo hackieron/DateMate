@@ -8,50 +8,111 @@ use App\Models\DatePlan;
 use App\Models\PlanChecklistItem;
 use App\Models\PlanStop;
 use App\Models\User;
+use App\Services\Places\PlacePhotos;
 use App\Services\Places\PriceResolver;
 use App\Services\Plans\PlanBroadcaster;
 use App\Services\Plans\PlanService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PlanController extends Controller
 {
+    /** A leap year, first and last day included. */
+    private const MAX_RANGE_DAYS = 366;
+
+    private const RANGE_LIMIT = 500;
+
+    private const PREVIEW_LIMIT = 6;
+
     public function __construct(
         private readonly PlanService $plans,
         private readonly PlanBroadcaster $broadcast,
+        private readonly PlacePhotos $photos,
     ) {}
 
     // ---- Plans -------------------------------------------------------------------------
 
-    /** Upcoming first (soonest first), then past (most recent first). */
+    /**
+     * Never every plan at once.
+     *
+     * With `from` and `to` (at most a year): the plans dated in that range, oldest first.
+     * Without: just the next few upcoming plans (soonest first) and the latest past ones.
+     */
     public function index(Request $request): JsonResponse
     {
+        $range = $request->validate([
+            'from' => ['required_with:to', 'date_format:Y-m-d'],
+            'to' => ['required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ]);
+        $user = $request->user();
+
+        if ($range) {
+            if (Carbon::parse($range['from'])->diffInDays(Carbon::parse($range['to'])) >= self::MAX_RANGE_DAYS) {
+                throw ValidationException::withMessages(['to' => 'Ask for a year or less at a time.']);
+            }
+            $plans = $this->listQuery($user)->whereBetween('date', [$range['from'], $range['to']])
+                ->orderBy('date')->orderBy('start_time')->orderBy('id')->limit(self::RANGE_LIMIT + 1)->get();
+
+            return response()->json([
+                'plans' => $this->rows($user, $plans->take(self::RANGE_LIMIT)),
+                'truncated' => $plans->count() > self::RANGE_LIMIT,
+            ]);
+        }
+
         $today = now(config('places.timezone'))->toDateString();
-        $plans = DatePlan::visibleTo($request->user())->with('creator')->withCount([
-            'stops',
-            'stops as stops_done_count' => fn ($q) => $q->whereNotNull('completed_at'),
-        ])->get();
-
-        $row = fn (DatePlan $p) => [
-            'id' => $p->id,
-            'title' => $p->title,
-            'date' => $p->date->toDateString(),
-            'start_time' => substr($p->start_time, 0, 5),
-            'status' => $p->status,
-            'budget_total' => $p->budget_total,
-            'stops' => $p->stops_count,
-            'stops_done' => $p->stops_done_count,
-            'created_by' => $p->creator->name,
-        ];
-
-        [$upcoming, $past] = $plans->partition(fn (DatePlan $p) => $p->date->toDateString() >= $today && $p->status !== 'done');
+        $upcoming = $this->listQuery($user)->where('date', '>=', $today)->where('status', '!=', 'done')
+            ->orderBy('date')->orderBy('start_time')->orderBy('id')->limit(self::PREVIEW_LIMIT)->get();
+        $past = $this->listQuery($user)->where(fn ($q) => $q->where('date', '<', $today)->orWhere('status', 'done'))
+            ->orderByDesc('date')->orderByDesc('start_time')->orderByDesc('id')->limit(self::PREVIEW_LIMIT)->get();
 
         return response()->json([
-            'upcoming' => $upcoming->sortBy(fn ($p) => $p->date->toDateString().$p->start_time)->map($row)->values(),
-            'past' => $past->sortByDesc(fn ($p) => $p->date->toDateString().$p->start_time)->map($row)->values(),
+            'upcoming' => $this->rows($user, $upcoming),
+            'past' => $this->rows($user, $past),
         ]);
+    }
+
+    private function listQuery(User $user): Builder
+    {
+        return DatePlan::visibleTo($user)
+            ->with(['creator', 'stops:id,plan_id,place_id,position', 'stops.place:id,category'])
+            ->withCount(['stops', 'stops as stops_done_count' => fn ($q) => $q->whereNotNull('completed_at')]);
+    }
+
+    /** Plans as list lines. Photos for all of them are looked up together. */
+    private function rows(User $user, Collection $plans): array
+    {
+        $placeIds = $plans->flatMap(fn (DatePlan $p) => $p->stops->pluck('place_id'))->filter()->unique()->values()->all();
+        $photos = $this->photos->covers($user, $placeIds);
+
+        return $plans->map(function (DatePlan $p) use ($photos) {
+            // The first stop with a photo, else the first spot's type, so its icon can be shown.
+            $spots = $p->stops->filter(fn (PlanStop $s) => $s->place !== null);
+            $stop = $spots->first(fn (PlanStop $s) => isset($photos[$s->place_id])) ?? $spots->first();
+
+            return [
+                'id' => $p->id,
+                'title' => $p->title,
+                'date' => $p->date->toDateString(),
+                'start_time' => substr($p->start_time, 0, 5),
+                'status' => $p->status,
+                'budget_total' => $p->budget_total,
+                'party_size' => $p->partySize(),
+                'stops' => $p->stops_count,
+                'stops_done' => $p->stops_done_count,
+                'created_by' => $p->creator->name,
+                'cover' => $stop ? [
+                    'category' => $stop->place->category,
+                    'url' => $photos[$stop->place_id]['url'] ?? null,
+                    'credit' => $photos[$stop->place_id]['credit'] ?? null,
+                ] : null,
+            ];
+        })->values()->all();
     }
 
     public function store(Request $request): JsonResponse
@@ -64,6 +125,7 @@ class PlanController extends Controller
             'created_by' => $user->id,
             'transport' => $data['transport'] ?? $user->preferences?->transport ?? 'commute',
             'budget_total' => array_key_exists('budget_total', $data) ? $data['budget_total'] : $user->preferences?->budget_per_date,
+            'party_size' => $data['party_size'] ?? $user->defaultPartySize(),
         ]);
 
         $this->broadcast->changed($plan, $user);
@@ -168,7 +230,7 @@ class PlanController extends Controller
         return $this->changed($request->user(), $plan);
     }
 
-    /** Marks a stop done during the date, optionally with what was spent (for two). */
+    /** Marks a stop done during the date, optionally with what was spent (for everyone going). */
     public function completeStop(Request $request, int $stopId, PriceResolver $prices): JsonResponse
     {
         [$plan, $stop] = $this->stop($request->user(), $stopId);
@@ -185,7 +247,7 @@ class PlanController extends Controller
         if ($stop->place && isset($data['spent_total'])) {
             DB::table('place_price_reports')->updateOrInsert(
                 ['place_id' => $stop->place_id, 'user_id' => $user->id],
-                ['amount_per_person' => (int) round($data['spent_total'] / 2), 'created_at' => now(), 'updated_at' => now()],
+                ['amount_per_person' => (int) round($data['spent_total'] / $plan->partySize()), 'created_at' => now(), 'updated_at' => now()],
             );
             $prices->refresh($stop->place);
         }
@@ -261,12 +323,13 @@ class PlanController extends Controller
             'date' => [$req, 'date_format:Y-m-d'],
             'start_time' => [$req, 'date_format:H:i'],
             'budget_total' => ['sometimes', 'nullable', 'integer', 'between:0,1000000'],
+            'party_size' => ['sometimes', 'integer', 'between:1,'.DatePlan::MAX_PARTY],
             'transport' => ['sometimes', Rule::in(DatePlan::TRANSPORT)],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ];
     }
 
-    /** Responds with the fresh plan and tells the partner's app. */
+    /** Responds with the fresh plan and tells the others' apps. */
     private function changed(User $user, DatePlan $plan, int $status = 200): JsonResponse
     {
         $plan = $plan->fresh();

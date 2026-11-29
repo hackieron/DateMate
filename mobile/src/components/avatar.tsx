@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 
 import { Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { getApiUrl } from '@/lib/api';
+import { serverUrl } from '@/lib/api';
 
 /** A profile picture, or the person's initial when there isn't one. */
 export function Avatar({ name, url, size = 48 }: { name: string; url: string | null | undefined; size?: number }) {
@@ -11,9 +11,7 @@ export function Avatar({ name, url, size = 48 }: { name: string; url: string | n
   const frame = { width: size, height: size, borderRadius: Radius.pill };
 
   if (url) {
-    // Uploaded pictures are server-relative; social sign-in pictures are full URLs.
-    const uri = url.startsWith('/') ? `${getApiUrl()}${url}` : url;
-    return <Image source={{ uri }} style={[frame, { backgroundColor: c.backgroundSelected }]} contentFit="cover" accessibilityLabel={`${name}'s picture`} />;
+    return <Image source={{ uri: serverUrl(url) }} style={[frame, { backgroundColor: c.backgroundSelected }]} contentFit="cover" accessibilityLabel={`${name}'s picture`} />;
   }
 
   return (

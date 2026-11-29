@@ -4,19 +4,51 @@
     {
       "name": "mobile-web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "mobile", "run", "web", "--", "--port", "8081"],
+      "runtimeArgs": [
+        "--prefix",
+        "mobile",
+        "run",
+        "web",
+        "--",
+        "--port",
+        "8081"
+      ],
       "port": 8081
+    },
+    {
+      "name": "mobile-web-2",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "mobile",
+        "run",
+        "web",
+        "--",
+        "--port",
+        "8083"
+      ],
+      "port": 8083
     },
     {
       "name": "api",
       "runtimeExecutable": "php",
-      "runtimeArgs": ["api/artisan", "serve", "--host=127.0.0.1", "--port=8000"],
+      "runtimeArgs": [
+        "api/artisan",
+        "serve",
+        "--host=127.0.0.1",
+        "--port=8000"
+      ],
       "port": 8000
     },
     {
       "name": "reverb",
       "runtimeExecutable": "php",
-      "runtimeArgs": ["api/artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"],
+      "runtimeArgs": [
+        "api/artisan",
+        "reverb:start",
+        "--host=0.0.0.0",
+        "--port=8080"
+      ],
       "port": 8080
     }
   ]
