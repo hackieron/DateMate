@@ -10,6 +10,9 @@ use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\SocialAuthController;
 use Illuminate\Support\Facades\Route;
 
+// Lets the app confirm a server address really is DateMate (used by the "Server" screen).
+Route::get('ping', fn () => response()->json(['app' => 'datemate']));
+
 Route::prefix('auth')->group(function () {
     Route::middleware('throttle:auth')->group(function () {
         Route::post('register', [AuthController::class, 'register']);

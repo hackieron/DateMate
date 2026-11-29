@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { Body, Button, Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { getApiUrl } from '@/lib/api';
 
 export default function Welcome() {
   const c = useTheme();
@@ -15,6 +16,7 @@ export default function Welcome() {
       </View>
       <Button title="Create an account" onPress={() => router.push('/sign-up')} />
       <Button title="I already have an account" variant="secondary" onPress={() => router.push('/sign-in')} />
+      <Button title={`Server: ${new URL(getApiUrl()).host} · Change`} variant="link" onPress={() => router.push('/server')} />
     </Screen>
   );
 }

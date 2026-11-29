@@ -2,7 +2,8 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 
-import { api, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
+import { api, ApiError, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
+import { loadServerUrl } from '@/lib/server';
 import { queryClient } from '@/lib/query-client';
 
 export type User = {
@@ -40,7 +41,8 @@ export const pendingInvite = {
 };
 
 type AuthState = {
-  status: 'loading' | 'signedOut' | 'signedIn';
+  /** unreachable: signed in, but the server can't be reached (e.g. the tunnel address changed). */
+  status: 'loading' | 'signedOut' | 'signedIn' | 'unreachable';
   user: User | null;
   hydrate: () => Promise<void>;
   register: (input: { name: string; email: string; password: string; password_confirmation: string }) => Promise<void>;
@@ -73,12 +75,15 @@ export const useAuth = create<AuthState>((set) => {
     user: null,
 
     hydrate: async () => {
+      await loadServerUrl();
       const token = await storage.get(TOKEN_KEY);
       if (!token) return set({ status: 'signedOut' });
       setAuthToken(token);
       try {
         set({ status: 'signedIn', user: await api<User>('/auth/me') });
-      } catch {
+      } catch (e) {
+        // Server down or moved: keep the session and let the user fix the address.
+        if (e instanceof ApiError && e.status === 0) return set({ status: 'unreachable' });
         await clearSession(set);
       }
     },

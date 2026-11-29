@@ -5,6 +5,8 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { ServerForm } from '@/components/server-form';
+import { Button, Screen, Title } from '@/components/ui';
 import { queryClient } from '@/lib/query-client';
 import { useAuth } from '@/stores/auth';
 
@@ -19,6 +21,20 @@ export default function RootLayout() {
   }, [hydrate]);
 
   if (status === 'loading') return null;
+
+  if (status === 'unreachable') {
+    return (
+      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <Screen>
+          <Title subtitle="You're still signed in. Try again, or enter the server's new address.">
+            Can&apos;t reach the server
+          </Title>
+          <Button title="Try again" onPress={() => hydrate()} />
+          <ServerForm onSaved={() => hydrate()} />
+        </Screen>
+      </ThemeProvider>
+    );
+  }
 
   const signedIn = status === 'signedIn';
   const verified = signedIn && !!user?.email_verified;
@@ -43,6 +59,7 @@ export default function RootLayout() {
           </Stack.Protected>
           {/* Deep link target (datemate://invite/<token>); works in any state. */}
           <Stack.Screen name="invite/[token]" />
+          <Stack.Screen name="server" />
         </Stack>
       </ThemeProvider>
     </QueryClientProvider>

@@ -1,9 +1,13 @@
 import Echo from 'laravel-echo';
-import Pusher from 'pusher-js';
+import PusherImport from 'pusher-js';
 import { useEffect, useState } from 'react';
 
-import { API_URL, getAuthToken } from '@/lib/api';
+import { getApiUrl, getAuthToken } from '@/lib/api';
 import { queryClient } from '@/lib/query-client';
+
+// The React Native build of pusher-js exports { Pusher }; the web build exports the class itself.
+// The package types only describe the web shape, so TypeScript can't catch this.
+const Pusher = (PusherImport as unknown as { Pusher?: typeof PusherImport }).Pusher ?? PusherImport;
 
 /**
  * Live updates over Laravel Reverb (WebSockets, Pusher protocol).
@@ -11,33 +15,42 @@ import { queryClient } from '@/lib/query-client';
  */
 let echo: Echo<'reverb'> | null = null;
 let echoToken: string | null = null;
+let echoUrl: string | null = null;
 
 function client(): Echo<'reverb'> | null {
   const key = process.env.EXPO_PUBLIC_REVERB_KEY;
   const token = getAuthToken();
   if (!key || !token) return null;
 
-  // Reconnect when the signed-in user changes.
-  if (echo && echoToken === token) return echo;
+  // Reconnect when the signed-in user or the server address changes.
+  if (echo && echoToken === token && echoUrl === getApiUrl()) return echo;
   echo?.disconnect();
+  echo = null;
 
-  const url = new URL(API_URL);
-  // Production runs behind HTTPS (wss on 443 via Caddy); local dev talks to Reverb on 8080.
-  const secure = url.protocol === 'https:';
-  const port = Number(process.env.EXPO_PUBLIC_REVERB_PORT ?? (secure ? 443 : 8080));
-  echoToken = token;
-  echo = new Echo({
-    broadcaster: 'reverb',
-    Pusher,
-    key,
-    wsHost: url.hostname,
-    wsPort: port,
-    wssPort: port,
-    forceTLS: secure,
-    enabledTransports: ['ws', 'wss'],
-    authEndpoint: `${API_URL}/api/broadcasting/auth`,
-    bearerToken: token,
-  });
+  // Live updates are optional: an error here must never take the app down.
+  try {
+    const url = new URL(getApiUrl());
+    // HTTPS servers (production, Cloudflare tunnel) carry WebSockets on 443 through the proxy;
+    // plain-HTTP local dev talks to Reverb directly (8080 unless EXPO_PUBLIC_REVERB_PORT says otherwise).
+    const secure = url.protocol === 'https:';
+    const port = secure ? 443 : Number(process.env.EXPO_PUBLIC_REVERB_PORT ?? 8080);
+    echo = new Echo({
+      broadcaster: 'reverb',
+      Pusher,
+      key,
+      wsHost: url.hostname,
+      wsPort: port,
+      wssPort: port,
+      forceTLS: secure,
+      enabledTransports: ['ws', 'wss'],
+      authEndpoint: `${getApiUrl()}/api/broadcasting/auth`,
+      bearerToken: token,
+    });
+    echoToken = token;
+    echoUrl = getApiUrl();
+  } catch (e) {
+    console.warn('Live updates are unavailable:', e);
+  }
   return echo;
 }
 

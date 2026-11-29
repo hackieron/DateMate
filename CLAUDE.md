@@ -51,6 +51,8 @@ Local services: `docker compose -f infra/docker-compose.yml up -d postgres redis
 - Routing: `bash infra/osm/prepare-osrm.sh` once (about 3 minutes, 1.2 GB RAM), then `docker compose -f infra/docker-compose.yml --profile routing up -d osrm` serves OSRM on port 5000.
 - Live updates: `php artisan reverb:start --host=0.0.0.0 --port=8080`.
 
+PC as a temporary public server: `start-server.ps1` (see `TUNNEL.md`). It runs a Cloudflare quick tunnel to a `tunnel-proxy` Caddy container on port 8888, which joins the API (8000) and Reverb (8080). The app's server address can be changed at runtime (`lib/server.ts`, the `/server` screen, and a "Can't reach the server" state in the root layout), so one APK keeps working when the tunnel address changes. `GET /api/ping` → `{"app":"datemate"}` identifies the server.
+
 Browser preview: `.claude/launch.json` defines `mobile-web` (Expo web, 8081), `api` (8000) and `reverb` (8080). `EXPO_PUBLIC_*` variables are inlined at bundle time, so restart `mobile-web` after editing `mobile/.env.local`.
 
 ## Environment gotchas (Windows dev machine)
@@ -165,6 +167,7 @@ Browser preview: `.claude/launch.json` defines `mobile-web` (Expo web, 8081), `a
   - `usePlanAction` posts any plan mutation and stores the returned plan.
   - `usePlan` also refetches every 20 seconds as a backup for live updates.
 - **Live updates (`lib/realtime.ts`):** `laravel-echo` + `pusher-js` against Reverb.
+  - On native, `pusher-js` exports `{ Pusher }` instead of the class (its types don't say so). Keep the shim at the top of the file, or Android crashes right after login.
   - `usePlanUpdates` (mounted in `(app)/_layout`) invalidates plan queries on `.plan.changed`.
   - `usePlanViewers` joins the presence channel.
   - Settings come from `EXPO_PUBLIC_REVERB_KEY`/`_PORT` in `mobile/.env.local` (gitignored; see `.env.example`). The WebSocket host is the API host.

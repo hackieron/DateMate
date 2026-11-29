@@ -12,7 +12,21 @@ function defaultApiUrl(): string {
   return Platform.OS === 'android' ? 'http://10.0.2.2:8000' : 'http://localhost:8000';
 }
 
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL || defaultApiUrl()).replace(/\/$/, '');
+const clean = (url: string) => url.trim().replace(/\/+$/, '');
+
+/** Address baked into this build (or the dev default). */
+export const DEFAULT_API_URL = clean(process.env.EXPO_PUBLIC_API_URL || defaultApiUrl());
+
+// Can be changed at runtime from the server screen (e.g. a new tunnel address); see lib/server.ts.
+let apiUrl = DEFAULT_API_URL;
+
+export function getApiUrl(): string {
+  return apiUrl;
+}
+
+export function setApiUrl(url: string | null) {
+  apiUrl = url ? clean(url) : DEFAULT_API_URL;
+}
 
 export type ValidationErrors = Record<string, string[]>;
 
@@ -49,7 +63,7 @@ export function setUnauthorizedHandler(handler: () => void) {
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/api${path}`, {
+    response = await fetch(`${apiUrl}/api${path}`, {
       method: options.method ?? (options.body ? 'POST' : 'GET'),
       headers: {
         Accept: 'application/json',
@@ -59,7 +73,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new ApiError(`Can't reach the DateMate server at ${API_URL}.`, 0);
+    throw new ApiError(`Can't reach the DateMate server at ${apiUrl}.`, 0);
   }
 
   const data = response.status === 204 ? null : await response.json().catch(() => null);

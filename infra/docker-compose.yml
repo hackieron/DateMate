@@ -42,5 +42,17 @@ services:
     volumes:
       - ./osm/data:/data
 
+  # Your PC as a temporary server: see TUNNEL.md.
+  tunnel-proxy:
+    image: caddy:2.8
+    profiles: ["tunnel"]
+    command: caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   pgdata:

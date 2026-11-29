@@ -1,0 +1,11 @@
+# Joins the local API (8000) and live updates (8080) on one port (8888) for a Cloudflare tunnel.
+# HTTPS is handled by Cloudflare, so this is plain HTTP.
+:8888 {
+	@reverb path /app /app/* /apps /apps/*
+	handle @reverb {
+		reverse_proxy host.docker.internal:8080
+	}
+	handle {
+		reverse_proxy host.docker.internal:8000
+	}
+}

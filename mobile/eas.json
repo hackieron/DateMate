@@ -9,6 +9,14 @@
       "distribution": "internal",
       "android": { "buildType": "apk" }
     },
+    "pc-server": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://shared-printable-collection-there.trycloudflare.com",
+        "EXPO_PUBLIC_REVERB_KEY": "hseb9tr4ro7xpm5aatb3"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "android": { "buildType": "apk" },

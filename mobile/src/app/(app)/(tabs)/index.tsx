@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { Body, Button, Card, Chip, ChipRow, Screen, SectionTitle, Title } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { PlaceRow } from '@/components/place-row';
+import { getApiUrl } from '@/lib/api';
 import { useFavorites } from '@/lib/places';
 import { refreshMe, useCouple, useProfile } from '@/lib/queries';
 import { pendingInvite, useAuth } from '@/stores/auth';
@@ -103,6 +104,7 @@ export default function Home() {
       <View style={{ gap: Spacing.two }}>
         <Body muted>Coming next: build a date plan together with a schedule and checklist.</Body>
         <Button title="Sign out" variant="secondary" onPress={logout} />
+        <Button title={`Server: ${new URL(getApiUrl()).host} · Change`} variant="link" onPress={() => router.push('/server')} />
       </View>
     </Screen>
   );
