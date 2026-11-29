@@ -1,0 +1,70 @@
+# Production stack for one server. From the repo root:
+#   docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d --build
+# See DEPLOY.md.
+name: datemate-prod
+
+x-app: &app
+  build: ../api
+  image: datemate-api
+  restart: unless-stopped
+  env_file: ../api/.env
+  volumes:
+    - storage:/var/www/html/storage
+    - ./osm/data:/osm:ro
+  depends_on: [postgres, redis]
+
+services:
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app, reverb]
+
+  app:
+    <<: *app
+
+  queue:
+    <<: *app
+    command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+
+  reverb:
+    <<: *app
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+
+  postgres:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: datemate
+      POSTGRES_USER: datemate
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Not published to the internet.
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld /data/philippines-latest.osrm
+    volumes:
+      - ./osm/data:/data:ro
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data:

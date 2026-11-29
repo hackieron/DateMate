@@ -3,3 +3,6 @@ infra/osm/data/
 Thumbs.db
 .idea/
 .vscode/
+
+# Server secrets
+infra/.env.prod

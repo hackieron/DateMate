@@ -21,16 +21,19 @@ function client(): Echo<'reverb'> | null {
   if (echo && echoToken === token) return echo;
   echo?.disconnect();
 
-  const host = new URL(API_URL).hostname;
+  const url = new URL(API_URL);
+  // Production runs behind HTTPS (wss on 443 via Caddy); local dev talks to Reverb on 8080.
+  const secure = url.protocol === 'https:';
+  const port = Number(process.env.EXPO_PUBLIC_REVERB_PORT ?? (secure ? 443 : 8080));
   echoToken = token;
   echo = new Echo({
     broadcaster: 'reverb',
     Pusher,
     key,
-    wsHost: host,
-    wsPort: Number(process.env.EXPO_PUBLIC_REVERB_PORT ?? 8080),
-    wssPort: Number(process.env.EXPO_PUBLIC_REVERB_PORT ?? 8080),
-    forceTLS: false,
+    wsHost: url.hostname,
+    wsPort: port,
+    wssPort: port,
+    forceTLS: secure,
     enabledTransports: ['ws', 'wss'],
     authEndpoint: `${API_URL}/api/broadcasting/auth`,
     bearerToken: token,

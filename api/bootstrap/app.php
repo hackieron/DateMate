@@ -18,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->alias(['verified.email' => \App\Http\Middleware\EnsureEmailIsVerified::class]);
+        // In production, Caddy terminates HTTPS in front of PHP.
+        $middleware->trustProxies(at: '*');
     })
     ->withExceptions(function (Exceptions $exceptions) {
         // The mobile app only speaks JSON.

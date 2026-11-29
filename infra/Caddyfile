@@ -1,0 +1,21 @@
+# Public entry point. Caddy gets and renews a free HTTPS certificate for {$DOMAIN} automatically.
+{$DOMAIN} {
+	encode gzip
+
+	# Live updates (Reverb WebSockets): wss://DOMAIN/app/...
+	@reverb path /app /app/* /apps /apps/*
+	handle @reverb {
+		reverse_proxy reverb:8080
+	}
+
+	# Everything else goes to Laravel (PHP-FPM).
+	handle {
+		rewrite * /index.php?{query}
+		reverse_proxy app:9000 {
+			transport fastcgi {
+				root /var/www/html/public
+				split .php
+			}
+		}
+	}
+}
