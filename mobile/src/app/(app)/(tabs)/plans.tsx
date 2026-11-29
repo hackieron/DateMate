@@ -63,7 +63,7 @@ function PlanCard({ plan }: { plan: PlanListItem }) {
           {plan.stops} {plan.stops === 1 ? 'stop' : 'stops'}
           {plan.status === 'in_progress' ? ` · ${plan.stops_done}/${plan.stops} done` : ''} · by {plan.created_by}
         </Text>
-        <Text style={{ color: plan.status === 'done' ? '#2E9E5B' : c.primary, fontSize: 13, fontWeight: '700' }}>
+        <Text style={{ color: plan.status === 'done' ? c.success : c.primary, fontSize: 13, fontWeight: '700' }}>
           {STATUS[plan.status]}
         </Text>
       </View>

@@ -2,8 +2,9 @@
 FROM php:8.3-fpm-bookworm
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq-dev libzip-dev libicu-dev unzip git \
-    && docker-php-ext-install pdo_pgsql pgsql zip intl pcntl opcache bcmath \
+    && apt-get install -y --no-install-recommends libpq-dev libzip-dev libicu-dev libjpeg62-turbo-dev libpng-dev libwebp-dev unzip git \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install pdo_pgsql pgsql zip intl pcntl opcache bcmath gd exif \
     && rm -rf /var/lib/apt/lists/*
 
 COPY docker/php.ini /usr/local/etc/php/conf.d/zz-datemate.ini

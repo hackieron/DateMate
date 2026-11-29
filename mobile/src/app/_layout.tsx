@@ -2,29 +2,38 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { ServerForm } from '@/components/server-form';
 import { Button, Screen, Title } from '@/components/ui';
+import { useActiveTheme } from '@/hooks/use-theme';
 import { queryClient } from '@/lib/query-client';
 import { useAuth } from '@/stores/auth';
+import { useThemeStore } from '@/stores/theme';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const theme = useActiveTheme();
+  const loadTheme = useThemeStore((s) => s.load);
+  const base = theme.dark ? DarkTheme : DefaultTheme;
+  const c = theme.colors;
+  const navigationTheme = {
+    ...base,
+    colors: { ...base.colors, primary: c.primary, background: c.background, card: c.background, text: c.text, border: c.border },
+  };
   const { status, user, hydrate } = useAuth();
 
   useEffect(() => {
-    hydrate();
-  }, [hydrate]);
+    // The saved theme loads first, so the first screen doesn't flash the wrong colors.
+    void loadTheme().finally(hydrate);
+  }, [hydrate, loadTheme]);
 
   if (status === 'loading') return null;
 
   if (status === 'unreachable') {
     return (
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <ThemeProvider value={navigationTheme}>
         <Screen>
           <Title subtitle="You're still signed in. Try again, or enter the server's new address.">
             Can&apos;t reach the server
@@ -42,7 +51,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <ThemeProvider value={navigationTheme}>
         <AnimatedSplashOverlay />
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Protected guard={!signedIn}>

@@ -1,11 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { View } from 'react-native';
 
 import { Body, Button, Card, Chip, ChipRow, Screen, SectionTitle, Title } from '@/components/ui';
-import { Spacing } from '@/constants/theme';
 import { PlaceRow } from '@/components/place-row';
-import { getApiUrl } from '@/lib/api';
 import { useFavorites } from '@/lib/places';
 import { refreshMe, useCouple, useProfile } from '@/lib/queries';
 import { pendingInvite, useAuth } from '@/stores/auth';
@@ -15,7 +12,7 @@ const SETTING = { indoor: 'Indoor', outdoor: 'Outdoor', any: 'Indoor & outdoor' 
 const TRANSPORT = { car: 'by car', commute: 'by commute', walk: 'on foot' } as const;
 
 export default function Home() {
-  const { user, logout } = useAuth();
+  const user = useAuth((s) => s.user);
   const couple = useCouple();
   const profile = useProfile();
   const favorites = useFavorites();
@@ -100,12 +97,6 @@ export default function Home() {
         )}
         <Button title="Explore date spots" onPress={() => router.push('/explore')} />
       </Card>
-
-      <View style={{ gap: Spacing.two }}>
-        <Body muted>Coming next: build a date plan together with a schedule and checklist.</Body>
-        <Button title="Sign out" variant="secondary" onPress={logout} />
-        <Button title={`Server: ${new URL(getApiUrl()).host} · Change`} variant="link" onPress={() => router.push('/server')} />
-      </View>
     </Screen>
   );
 }

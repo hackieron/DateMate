@@ -37,7 +37,7 @@ export function PlaceRow({ place, selected, onPress }: { place: PlaceSummary; se
         </Text>
         <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
           {place.open_now !== null ? (
-            <Text style={{ color: place.open_now ? '#2E9E5B' : c.danger, fontSize: 13, fontWeight: '600' }}>
+            <Text style={{ color: place.open_now ? c.success : c.danger, fontSize: 13, fontWeight: '600' }}>
               {place.open_now ? 'Open now' : 'Closed'}
             </Text>
           ) : null}

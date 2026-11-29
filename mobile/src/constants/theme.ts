@@ -2,32 +2,35 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
+// Neutral surfaces with one accent (mulberry). Use the accent for actions and selection only.
 export const Colors = {
   light: {
-    text: '#1F1A24',
-    textSecondary: '#6B6470',
-    background: '#FFF9F7',
-    backgroundElement: '#F5ECEA',
-    backgroundSelected: '#EBDDDA',
-    border: '#E4D6D3',
-    primary: '#E0456B',
+    text: '#1A1A18',
+    textSecondary: '#62605B',
+    background: '#F7F6F3',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#F4E8EB',
+    border: '#E2E0DA',
+    primary: '#8F2D4A',
     primaryText: '#FFFFFF',
-    danger: '#C62828',
+    success: '#23704A',
+    danger: '#B3261E',
   },
   dark: {
-    text: '#F7F1F3',
-    textSecondary: '#B5ABB2',
-    background: '#141016',
-    backgroundElement: '#221C25',
-    backgroundSelected: '#2E2631',
-    border: '#3A3140',
-    primary: '#FF6B8E',
-    primaryText: '#1B0F14',
-    danger: '#FF8A80',
+    text: '#EDECE8',
+    textSecondary: '#A5A29B',
+    background: '#111110',
+    backgroundElement: '#1B1B19',
+    backgroundSelected: '#302428',
+    border: '#33322F',
+    primary: '#E58BA0',
+    primaryText: '#2A0A13',
+    success: '#6FC495',
+    danger: '#F2958C',
   },
 } as const;
 
-export type ThemeColors = (typeof Colors)['light' | 'dark'];
+export type ThemeColors = Record<keyof (typeof Colors)['light'], string>;
 
 export const Fonts = Platform.select({
   ios: { sans: 'system-ui', rounded: 'ui-rounded' },
@@ -45,4 +48,4 @@ export const Spacing = {
   six: 64,
 } as const;
 
-export const Radius = { sm: 8, md: 14, lg: 22, pill: 999 } as const;
+export const Radius = { sm: 6, md: 10, lg: 14, pill: 999 } as const;

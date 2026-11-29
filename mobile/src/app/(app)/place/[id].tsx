@@ -61,7 +61,7 @@ export default function PlaceScreen() {
         <Body muted>{[p.cuisine ?? p.category.label, p.address, p.city].filter(Boolean).join(' · ')}</Body>
         <View style={{ flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' }}>
           {p.open_now !== null ? (
-            <Text style={{ color: p.open_now ? '#2E9E5B' : c.danger, fontWeight: '700' }}>
+            <Text style={{ color: p.open_now ? c.success : c.danger, fontWeight: '700' }}>
               {p.open_now ? 'Open now' : 'Closed now'}
             </Text>
           ) : (

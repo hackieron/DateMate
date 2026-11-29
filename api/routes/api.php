@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CoupleController;
@@ -12,6 +13,9 @@ use Illuminate\Support\Facades\Route;
 
 // Lets the app confirm a server address really is DateMate (used by the "Server" screen).
 Route::get('ping', fn () => response()->json(['app' => 'datemate']));
+
+// Profile pictures (see AccountController::showAvatar).
+Route::get('avatars/{file}', [AccountController::class, 'showAvatar'])->where('file', '[A-Za-z0-9]{40}\.jpg');
 
 Route::prefix('auth')->group(function () {
     Route::middleware('throttle:auth')->group(function () {
@@ -30,6 +34,10 @@ Route::prefix('auth')->group(function () {
 
 // Everything below needs a signed-in user with a verified email.
 Route::middleware(['auth:sanctum', 'verified.email'])->group(function () {
+    Route::patch('me', [AccountController::class, 'update']);
+    Route::put('me/password', [AccountController::class, 'password'])->middleware('throttle:6,1');
+    Route::put('me/avatar', [AccountController::class, 'storeAvatar'])->middleware('throttle:10,1');
+    Route::delete('me/avatar', [AccountController::class, 'destroyAvatar']);
     Route::get('interests', [ProfileController::class, 'interests']);
     Route::get('me/profile', [ProfileController::class, 'show']);
     Route::put('me/interests', [ProfileController::class, 'updateInterests']);

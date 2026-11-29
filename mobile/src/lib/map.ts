@@ -15,7 +15,7 @@ export type Bounds = [number, number, number, number];
 /** Marker colour per category group, shared by the native and web maps. */
 export const CATEGORY_COLORS: Record<string, string> = {
   cafe: '#A0673C', milk_tea: '#A0673C', dessert: '#E07AA5',
-  restaurant: '#E0456B', fast_food: '#E0456B', bar: '#7B4FD8',
+  restaurant: '#8F2D4A', fast_food: '#8F2D4A', bar: '#7B4FD8',
   cinema: '#3B6FE0', theater: '#3B6FE0', museum: '#3B6FE0', gallery: '#3B6FE0', heritage: '#3B6FE0',
   park: '#2E9E5B', viewpoint: '#2E9E5B', beach: '#1FA3B8', nature: '#2E9E5B', theme_park: '#F08A24',
   mall: '#D9A400', thrift: '#D9A400', bookstore: '#D9A400', photo: '#D9A400',
@@ -27,7 +27,7 @@ const colorExpression = [
   'match',
   ['get', 'category'],
   ...Object.entries(CATEGORY_COLORS).flat(),
-  '#E0456B',
+  '#8F2D4A',
 ] as unknown as string;
 
 /** MapLibre layer definitions (style-spec), identical on native and web. */

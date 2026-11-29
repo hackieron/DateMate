@@ -180,8 +180,13 @@ Browser preview: `.claude/launch.json` defines `mobile-web` (Expo web, 8081), `a
   - Otherwise it uses the Expo dev host's IP on port 8000, with `10.0.2.2` for the Android emulator and `localhost` as the last fallback.
 - **Auth state (`stores/auth.ts`):** a Zustand store that holds auth state and persists the token in `expo-secure-store`, or `localStorage` on web.
 - **Shared UI:** `components/ui.tsx` provides `Screen`, `Title`, `Field`, `Button` and similar.
-- **Theme:** colors live in `constants/theme.ts` (light/dark); `hooks/use-theme` returns the active palette.
+- **Theme:** the default light/dark colors live in `constants/theme.ts`; the selectable themes are in `constants/themes.ts`. `stores/theme.ts` saves the choice on the device (`system` follows light/dark), and `hooks/use-theme` returns the active or previewed palette. For light/dark checks use `useActiveTheme().dark`, not `useColorScheme`.
+- **Profile tab:** account edits go through `lib/account.ts` → `AccountController` (`PATCH /api/me`, `PUT /api/me/password`, `PUT|DELETE /api/me/avatar`). Uploaded pictures are cropped by `Services/Auth/Avatars` and served from the public `GET /api/avatars/{file}`. `avatar_url` is server-relative for uploads, so render it with `components/avatar.tsx`.
 - **Path alias:** `@/*` maps to `src/*`.
+
+### UI design
+
+Use the `datemate-design` skill (`.claude/skills/datemate-design/SKILL.md`) for any UI change.
 
 ### Expo rules (from `mobile/AGENTS.md`)
 

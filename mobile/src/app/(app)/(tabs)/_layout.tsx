@@ -1,11 +1,12 @@
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Tabs } from 'expo-router/tabs';
-import { Text } from 'react-native';
+import type { ColorValue } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
 
-const icon = (emoji: string) =>
-  function TabIcon({ focused }: { focused: boolean }) {
-    return <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.5 }}>{emoji}</Text>;
+const icon = (name: SymbolViewProps['name']) =>
+  function TabIcon({ color }: { color: ColorValue }) {
+    return <SymbolView name={name} tintColor={color} size={24} />;
   };
 
 export default function TabsLayout() {
@@ -18,9 +19,10 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: c.textSecondary,
         tabBarStyle: { backgroundColor: c.background, borderTopColor: c.border },
       }}>
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: icon('💞') }} />
-      <Tabs.Screen name="explore" options={{ title: 'Explore', tabBarIcon: icon('🗺️') }} />
-      <Tabs.Screen name="plans" options={{ title: 'Plans', tabBarIcon: icon('📅') }} />
+      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: icon({ ios: 'house', android: 'home', web: 'home' }) }} />
+      <Tabs.Screen name="explore" options={{ title: 'Explore', tabBarIcon: icon({ ios: 'map', android: 'map', web: 'map' }) }} />
+      <Tabs.Screen name="plans" options={{ title: 'Plans', tabBarIcon: icon({ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }) }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon({ ios: 'person', android: 'person', web: 'person' }) }} />
     </Tabs>
   );
 }

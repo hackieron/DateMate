@@ -18,7 +18,12 @@ export function DateStrip({ value, onChange, days = 28 }: { value: string; onCha
   if (!options.some((o) => o.iso === value)) options.unshift({ iso: value, label: value });
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.two }}>
+    // A horizontal ScrollView grows to fill the screen's height by default, stretching the chips with it.
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={{ flexGrow: 0 }}
+      contentContainerStyle={{ gap: Spacing.two, alignItems: 'center' }}>
       {options.map((o) => (
         <Chip key={o.iso} label={o.label} selected={o.iso === value} onPress={() => onChange(o.iso)} />
       ))}

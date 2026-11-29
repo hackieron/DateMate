@@ -168,6 +168,26 @@ export function SectionTitle({ children, hint }: { children: ReactNode; hint?: s
   );
 }
 
+/** A tappable settings line: label on the left, current value and a chevron on the right. */
+export function ListRow({ label, value, onPress }: { label: string; value?: string; onPress: () => void }) {
+  const c = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: Spacing.three,
+        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border, opacity: pressed ? 0.6 : 1,
+      })}>
+      <Text style={{ color: c.text, fontSize: 16 }}>{label}</Text>
+      <Text numberOfLines={1} style={{ flex: 1, textAlign: 'right', color: c.textSecondary, fontSize: 14 }}>
+        {value}
+      </Text>
+      <Text style={{ color: c.textSecondary, fontSize: 20 }}>›</Text>
+    </Pressable>
+  );
+}
+
 /** Simple top bar with a back arrow, for screens pushed on top of Home. */
 export function BackHeader({ title, onBack }: { title: string; onBack: () => void }) {
   const c = useTheme();
@@ -182,12 +202,12 @@ export function BackHeader({ title, onBack }: { title: string; onBack: () => voi
 }
 
 const styles = StyleSheet.create({
-  chip: { borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 14, paddingVertical: 8 },
+  chip: { borderWidth: 1, borderRadius: Radius.sm, paddingHorizontal: 14, paddingVertical: 8 },
   card: { borderWidth: 1, borderRadius: Radius.lg, padding: Spacing.three, gap: Spacing.two },
   screen: { flexGrow: 1, padding: Spacing.four, gap: Spacing.three, justifyContent: 'center' },
   title: { fontSize: 30, fontWeight: '800' },
   body: { fontSize: 16, lineHeight: 22 },
   input: { borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: Spacing.three, paddingVertical: 14, fontSize: 16 },
-  button: { borderRadius: Radius.pill, paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
+  button: { borderRadius: Radius.md, paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
   link: { paddingVertical: Spacing.two, alignItems: 'center' },
 });

@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Share, Text, View } from 'react-native';
 
-import { BackHeader, Body, Button, Card, ErrorText, Field, Screen, SectionTitle } from '@/components/ui';
+import { Avatar } from '@/components/avatar';
+import { BackHeader, Body, Button, Card, Chip, ChipRow, ErrorText, Field, Screen, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
@@ -103,10 +104,23 @@ function Linked({ couple }: { couple: Couple }) {
 
   return (
     <View style={{ gap: Spacing.three }}>
-      <Card>
-        <SectionTitle>You&apos;re linked with {partner?.name} 💞</SectionTitle>
-        <Body muted>You&apos;ll see each other&apos;s interests and plan dates together.</Body>
-      </Card>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
+        <Avatar name={partner?.name ?? '?'} url={partner?.avatar_url} size={72} />
+        <View style={{ flex: 1, gap: Spacing.half }}>
+          <SectionTitle>{partner?.name}</SectionTitle>
+          <Body muted>You see each other&apos;s interests and plan dates together.</Body>
+        </View>
+      </View>
+      {partner?.interests.length ? (
+        <>
+          <SectionTitle>Their interests</SectionTitle>
+          <ChipRow>
+            {partner.interests.map((i) => (
+              <Chip key={i.slug} label={`${i.emoji} ${i.name}`} strong={i.weight >= 2} />
+            ))}
+          </ChipRow>
+        </>
+      ) : null}
       <Card>
         <SectionTitle hint="This removes the link for both of you. You can invite someone again later.">Unlink</SectionTitle>
         <ErrorText>{leave.error instanceof ApiError ? leave.error.message : undefined}</ErrorText>

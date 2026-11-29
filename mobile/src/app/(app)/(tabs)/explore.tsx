@@ -1,14 +1,14 @@
 import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PlaceRow } from '@/components/place-row';
 import { PlacesMap } from '@/components/places-map';
 import { Chip, ErrorText } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useActiveTheme, useTheme } from '@/hooks/use-theme';
 import { boundsRadiusKm, DEFAULT_CENTER, type Bounds, type LatLng } from '@/lib/map';
 import {
   formatPrice,
@@ -29,7 +29,7 @@ const next = <T,>(list: readonly T[], current: T) => list[(list.indexOf(current)
 
 export default function Explore() {
   const c = useTheme();
-  const dark = useColorScheme() === 'dark';
+  const dark = useActiveTheme().dark;
   const hasPartner = useAuth((s) => !!s.user?.has_partner);
 
   const [focus, setFocus] = useState({ ...DEFAULT_CENTER, zoom: 14, key: 0 });
@@ -107,7 +107,11 @@ export default function Explore() {
             fontSize: 16,
           }}
         />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.two }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ gap: Spacing.two, alignItems: 'center' }}>
           <Chip label={hasPartner ? '💞 For us' : '✨ For me'} selected={forUs} onPress={() => setForUs((v) => !v)} />
           <Chip label="🕒 Open now" selected={openNow} onPress={() => setOpenNow((v) => !v)} />
           <Chip

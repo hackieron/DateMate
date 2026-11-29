@@ -1,13 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import { AiPlanner } from '@/components/ai-planner';
 import { DateStrip, DurationStepper, TimeStepper } from '@/components/pickers';
 import { PlanMap } from '@/components/plan-map';
 import { BackHeader, Body, Button, Card, Chip, ChipRow, ErrorText, Field, Screen, SectionTitle } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useActiveTheme, useTheme } from '@/hooks/use-theme';
 import { plannerLabel, useTweakStop, type AiResult, type TweakAction } from '@/lib/ai';
 import { ApiError } from '@/lib/api';
 import { formatDistance, peso } from '@/lib/places';
@@ -101,7 +101,7 @@ function BudgetMeter({ plan }: { plan: Plan }) {
       </View>
       {budget ? (
         <View style={{ height: 10, borderRadius: Radius.pill, backgroundColor: c.backgroundSelected, overflow: 'hidden' }}>
-          <View style={{ width: `${ratio * 100}%`, height: '100%', backgroundColor: over ? c.danger : '#2E9E5B' }} />
+          <View style={{ width: `${ratio * 100}%`, height: '100%', backgroundColor: over ? c.danger : c.success }} />
         </View>
       ) : null}
       <Text style={{ color: c.textSecondary, fontSize: 13 }}>
@@ -155,7 +155,7 @@ function Issues({ plan, onAct }: { plan: Plan; onAct: Act }) {
 
 function RouteMap({ plan }: { plan: Plan }) {
   const c = useTheme();
-  const dark = useColorScheme() === 'dark';
+  const dark = useActiveTheme().dark;
   const stops = plan.stops
     .filter((s) => s.place)
     .map((s) => ({ id: s.id, n: s.position + 1, lat: s.place!.lat, lng: s.place!.lng, done: !!s.completed_at }));
@@ -272,9 +272,9 @@ function StopCard({
         <View
           style={{
             width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
-            backgroundColor: done ? '#2E9E5B' : c.primary,
+            backgroundColor: done ? c.success : c.primary,
           }}>
-          <Text style={{ color: '#fff', fontWeight: '800' }}>{done ? '✓' : stop.position + 1}</Text>
+          <Text style={{ color: c.primaryText, fontWeight: '800' }}>{done ? '✓' : stop.position + 1}</Text>
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ color: c.textSecondary, fontSize: 13, fontWeight: '600' }}>
