@@ -36,7 +36,8 @@ return [
     // https://openrouteservice.org/dev/#/signup. Without one, OSRM or estimates are used.
     'openrouteservice' => [
         'key' => env('ORS_API_KEY'),
-        'url' => env('ORS_URL', 'https://api.openrouteservice.org'),
+        // api.openrouteservice.org was retired on 2026-11-24 (HTTP 410); same keys, new host.
+        'url' => env('ORS_URL', 'https://api.heigit.org/openrouteservice'),
     ],
 
     // Self-hosted OSRM (infra/osm/prepare-osrm.sh). When it's down, travel times are estimated.
