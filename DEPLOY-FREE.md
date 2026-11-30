@@ -125,7 +125,7 @@ Push to GitHub (`git push`). Render rebuilds and restarts by itself, running new
 | 500 errors | **Logs** shows the error (`LOG_CHANNEL=stderr`). Don't turn on `APP_DEBUG` on a public server |
 | First request takes a minute | It was asleep. Check the cron-job.org job is on and succeeding |
 | No verification emails | `MAIL_MAILER` must be `brevo` with `BREVO_API_KEY` set, and `MAIL_FROM_ADDRESS` a verified Brevo sender. Look for "Unable to send" in the Logs. A new Brevo account may need its sending activated (Brevo emails you about it) |
-| Pictures don't upload or show | Check the `AWS_*` values and that the key can write to that bucket |
+| Pictures don't upload or show | Each start logs an uploads check near the top of the Logs: "Bucket OK", or the reason it failed (`SignatureDoesNotMatch` = wrong secret key or the master key, `NoSuchBucket` = wrong bucket name, quotes or spaces in a value). "Uploads disk: local" means `UPLOADS_DISK=s3` is missing |
 | No live updates | The app's `EXPO_PUBLIC_REVERB_KEY` must equal `REVERB_APP_KEY`. The app should be using the `https://` address |
 | Neon says compute limit reached | Something keeps the database awake all month. Make sure the keep-awake job pings `/api/ping`, not another page |
 | Out of memory in Logs | The free 512 MB is the limit. Lower `pm.max_children` in `api/docker/render/fpm-pool.conf` |

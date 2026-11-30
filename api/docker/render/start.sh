@@ -4,6 +4,9 @@ set -e
 cd /var/www/html
 
 php artisan config:cache
+
+# Logs whether picture uploads can reach their storage. A failure doesn't stop the server.
+php artisan uploads:check || echo "WARNING: the uploads check failed (see above). Picture uploads will fail until it passes."
 php artisan migrate --force
 
 # Live updates, restarted if they ever stop.
