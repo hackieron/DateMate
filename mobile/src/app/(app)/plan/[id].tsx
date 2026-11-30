@@ -29,6 +29,7 @@ import {
   type Plan,
   type PlanIssue,
   type PlanStop,
+  type PlanRoute,
   type RouteLeg,
   type Transport,
 } from '@/lib/plans';
@@ -281,11 +282,7 @@ function RouteMap({ plan }: { plan: Plan }) {
       <View style={{ height: 360, borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: c.border }}>
         <PlanMap stops={stops} route={plan.route} dark={dark} primary={c.primary} casing={c.surfaceSolid} />
       </View>
-      {estimated ? (
-        <Text style={{ color: c.textSecondary, fontSize: 12 }}>
-          Street routes weren&apos;t available for some parts, so they show as straight lines with estimated times.
-        </Text>
-      ) : null}
+      {plan.route ? <RoutingStatus route={plan.route} estimated={estimated} /> : null}
       <Card>
         {located.map((s, i) => {
           const leg = legs.find((l) => l.from_stop === s.id);
@@ -315,6 +312,26 @@ function RouteMap({ plan }: { plan: Plan }) {
   );
 }
 
+/** Says where the route came from: real streets (and which service), or straight lines and why. */
+function RoutingStatus({ route, estimated }: { route: PlanRoute; estimated: boolean }) {
+  const c = useTheme();
+  const legs = route.legs ?? [];
+  const fromOsrm = legs.some((l) => l.source === 'osrm') || route.source === 'osrm';
+  const text = estimated
+    ? `Straight lines with estimated times${legs.length && legs.some((l) => l.source !== 'estimate') ? ' for some parts' : ''}. ${
+        route.problem_text ?? 'Street routing wasn’t available.'
+      }`
+    : `Following real streets · ${fromOsrm ? 'own routing server' : 'OpenRouteService'}`;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two }} accessibilityRole="text">
+      <SymbolView name={estimated ? ROUTE_ESTIMATE : ROUTE_STREETS} tintColor={estimated ? c.textSecondary : c.success} size={16} />
+      <Text style={{ flex: 1, color: c.textSecondary, fontSize: 12 }}>{text}</Text>
+    </View>
+  );
+}
+
+const ROUTE_STREETS: SymbolViewProps['name'] = { ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' };
+const ROUTE_ESTIMATE: SymbolViewProps['name'] = { ios: 'exclamationmark.circle', android: 'info', web: 'info' };
 const CHEVRON: SymbolViewProps['name'] = { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' };
 // The app's own icon set: Google's logo is a trademark, so it isn't copied into the app.
 const MAP_ICON: SymbolViewProps['name'] = { ios: 'map.fill', android: 'map', web: 'map' };

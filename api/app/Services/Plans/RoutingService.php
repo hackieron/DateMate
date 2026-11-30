@@ -4,6 +4,7 @@ namespace App\Services\Plans;
 
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -29,6 +30,18 @@ class RoutingService
     /** Street routes rarely change; keep them a week. */
     private const CACHE_DAYS = 7;
 
+    /** Why the last route() call fell back to straight lines, for the app and the logs. */
+    private ?string $problem = null;
+
+    /** What each problem means, in words the app can show. */
+    public const PROBLEMS = [
+        'no_key' => 'No routing key is set on the server (ORS_API_KEY).',
+        'bad_key' => 'The routing service rejected the server\x27s key.',
+        'quota' => 'The free daily limit of street routes is used up. It tries again later.',
+        'unavailable' => 'The routing service didn\x27t answer. It tries again in a few minutes.',
+        'no_route' => 'No street route was found between these places.',
+    ];
+
     /**
      * @param  list<array{lat: float, lng: float}>  $points  in visiting order
      * @return array{
@@ -46,6 +59,7 @@ class RoutingService
             return ['legs' => [], 'geometry' => null, 'source' => 'none'];
         }
 
+        $this->problem = null;
         $coordinates = [];
         $legs = [];
         for ($i = 1; $i < count($points); $i++) {
@@ -70,6 +84,8 @@ class RoutingService
             'geometry' => ['type' => 'LineString', 'coordinates' => $coordinates],
             // The weakest source wins, so the app can say when some legs are only estimates.
             'source' => in_array('estimate', $sources, true) ? 'estimate' : (in_array('osrm', $sources, true) ? 'osrm' : 'ors'),
+            // Set only when some leg is a straight line: one of the PROBLEMS keys.
+            'problem' => in_array('estimate', $sources, true) ? ($this->problem ?? 'unavailable') : null,
         ];
     }
 
@@ -121,35 +137,49 @@ class RoutingService
     private function openRouteService(array $from, array $to, string $mode): ?array
     {
         $key = (string) config('services.openrouteservice.key');
-        if ($key === '' || Cache::get('ors:down')) {
+        if ($key === '') {
+            $this->problem ??= 'no_key';
+
+            return null;
+        }
+        if ($down = Cache::get('ors:down')) {
+            // Still backing off from an earlier failure (already logged then).
+            $this->problem ??= is_string($down) ? $down : 'unavailable';
+
             return null;
         }
         $profile = $mode === 'walk' ? 'foot-walking' : 'driving-car';
 
         return $this->remember("ors:$profile:".$this->pairKey($from, $to), function () use ($from, $to, $profile, $key) {
             try {
-                $res = Http::timeout(6)->withHeaders(['Authorization' => $key])
+                $res = Http::timeout(6)->withHeaders(['Authorization' => trim($key)])
                     ->post(rtrim(config('services.openrouteservice.url'), '/')."/v2/directions/$profile/geojson", [
                         'coordinates' => [[$from['lng'], $from['lat']], [$to['lng'], $to['lat']]],
                         'instructions' => true,
                         'language' => 'en',
                         'units' => 'm',
                     ]);
-            } catch (Throwable) {
-                Cache::put('ors:down', true, now()->addMinutes(5));
-
-                return null;
+            } catch (Throwable $e) {
+                return $this->orsFailed('unavailable', 5, 'no answer: '.$e->getMessage());
             }
 
-            if ($res->status() === 429 || $res->status() === 403 || $res->serverError()) {
-                // Out of free quota, a bad key, or ORS is down: estimate for a while.
-                Cache::put('ors:down', true, now()->addMinutes($res->status() === 429 ? 15 : 5));
-
-                return null;
+            // Out of free quota, a bad key, or ORS is down: estimate for a while.
+            if ($res->status() === 429) {
+                return $this->orsFailed('quota', 15, 'HTTP 429 (free daily or per-minute limit reached)');
+            }
+            if (in_array($res->status(), [401, 403], true)) {
+                return $this->orsFailed('bad_key', 5, 'HTTP '.$res->status().' (key rejected): '.$res->body());
+            }
+            if ($res->serverError()) {
+                return $this->orsFailed('unavailable', 5, 'HTTP '.$res->status());
             }
             $feature = $res->json('features.0');
             if (! $res->ok() || ! $feature) {
-                return null; // e.g. no road near a stop; the estimate covers it.
+                // e.g. no road near a stop; the estimate covers it.
+                $this->problem ??= 'no_route';
+                Log::warning('OpenRouteService found no route', ['profile' => $profile, 'status' => $res->status(), 'body' => mb_substr($res->body(), 0, 300)]);
+
+                return null;
             }
 
             $segment = $feature['properties']['segments'][0] ?? [];
@@ -198,6 +228,16 @@ class RoutingService
                 'source' => 'osrm',
             ];
         });
+    }
+
+    /** Logs a failed OpenRouteService call and stops asking it for a while. */
+    private function orsFailed(string $problem, int $minutes, string $detail): null
+    {
+        $this->problem ??= $problem;
+        Cache::put('ors:down', $problem, now()->addMinutes($minutes));
+        Log::warning("OpenRouteService failed ({$problem}), using straight lines for {$minutes} min: ".mb_substr($detail, 0, 300));
+
+        return null;
     }
 
     /** Caches found routes; a miss (null) isn't cached, so it's tried again next time. */

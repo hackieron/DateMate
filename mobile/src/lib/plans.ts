@@ -74,7 +74,13 @@ export type RouteLeg = {
 };
 
 /** The line through every stop. `legs` is missing from older servers. */
-export type PlanRoute = GeoJSON.LineString & { source: RouteLeg['source']; legs?: RouteLeg[] };
+export type PlanRoute = GeoJSON.LineString & {
+  source: RouteLeg['source'];
+  legs?: RouteLeg[];
+  /** Why some legs are straight lines (no_key, bad_key, quota, unavailable, no_route), with a sentence to show. */
+  problem?: string | null;
+  problem_text?: string | null;
+};
 
 export type PlanListItem = {
   id: number;

@@ -10,9 +10,11 @@ use App\Services\Couples\CoupleService;
 use App\Services\Places\OpeningHours;
 use App\Services\Plans\RoutingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class PlanTest extends TestCase
@@ -408,6 +410,40 @@ class PlanTest extends TestCase
         $this->assertSame('estimate', $routing->route($b, 'car')['source']); // 429
         $this->assertSame('estimate', $routing->route([['lat' => 14.59, 'lng' => 121.09], ['lat' => 14.6, 'lng' => 121.1]], 'car')['source']);
         Http::assertSentCount(2); // after the 429 it stops asking for a while
+        $this->assertSame('quota', $routing->route($b, 'car')['problem']);
+    }
+
+    public function test_route_says_why_it_is_a_straight_line(): void
+    {
+        config(['services.openrouteservice.key' => null, 'services.osrm.url' => null]);
+        $a = [['lat' => 14.55, 'lng' => 121.05], ['lat' => 14.56, 'lng' => 121.06]];
+        $this->assertSame('no_key', app(RoutingService::class)->route($a, 'car')['problem']);
+
+        config(['services.openrouteservice.key' => 'bad', 'services.openrouteservice.url' => 'https://ors.test']);
+        Http::fake(['ors.test/*' => Http::sequence()
+            ->push(['error' => 'Access to this API has been disallowed'], 403)
+            ->push($this->orsLeg(600, 3000, [[121.05, 14.55], [121.06, 14.56]]))]);
+        Log::spy();
+        $route = app(RoutingService::class)->route($a, 'car');
+        $this->assertSame(['estimate', 'bad_key'], [$route['source'], $route['problem']]);
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message) => str_contains($message, 'OpenRouteService failed (bad_key)'));
+
+        // Street routes carry no problem.
+        Cache::flush();
+        $this->assertNull(app(RoutingService::class)->route($a, 'car')['problem']);
+    }
+
+    public function test_routing_check_command(): void
+    {
+        config(['services.openrouteservice.key' => null]);
+        $this->artisan('routing:check')->expectsOutputToContain('no ORS_API_KEY')->assertFailed();
+
+        config(['services.openrouteservice.key' => 'k', 'services.openrouteservice.url' => 'https://ors.test']);
+        Http::fake(['ors.test/*' => Http::sequence()
+            ->push($this->orsLeg(600, 1200, [[121.02, 14.55], [121.03, 14.56]]))
+            ->push(['error' => 'Daily quota reached'], 429)]);
+        $this->artisan('routing:check')->expectsOutputToContain('Routing OK')->assertSuccessful();
+        $this->artisan('routing:check')->expectsOutputToContain('HTTP 429')->assertFailed();
     }
 
     public function test_plan_route_names_the_stops_of_each_leg(): void

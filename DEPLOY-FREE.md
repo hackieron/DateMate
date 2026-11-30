@@ -130,5 +130,5 @@ Push to GitHub (`git push`). Render rebuilds and restarts by itself, running new
 | Pictures don't upload or show | Each start logs an uploads check near the top of the Logs: "Bucket OK", or the reason it failed (`SignatureDoesNotMatch` = wrong secret key or the master key, `NoSuchBucket` = wrong bucket name, quotes or spaces in a value). "Uploads disk: local" means `UPLOADS_DISK=s3` is missing |
 | No live updates | The app's `EXPO_PUBLIC_REVERB_KEY` must equal `REVERB_APP_KEY`. The app should be using the `https://` address |
 | Neon says compute limit reached | Something keeps the database awake all month. Make sure the keep-awake job pings `/api/ping`, not another page |
-| Routes are straight lines | `ORS_API_KEY` is missing or wrong, or the day's 2,000 free routes ran out (it tries again after 15 minutes). Routes already found are kept for a week |
+| Routes are straight lines | The Map tab says why under the map. In the Logs, search **`Routing`**: each start prints "Routing OK" or the reason (no `ORS_API_KEY`, key rejected, HTTP 429 = daily limit used up), and each failed route logs "OpenRouteService failed (…)". After a failure it retries after 5 minutes (15 for the daily limit). Routes already found are kept for a week |
 | Out of memory in Logs | The free 512 MB is the limit. Lower `pm.max_children` in `api/docker/render/fpm-pool.conf` |

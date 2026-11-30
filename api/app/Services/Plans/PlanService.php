@@ -138,7 +138,14 @@ class PlanService
             ...$leg,
         ], $route['legs'], array_keys($route['legs']));
 
-        return [...$route['geometry'], 'source' => $route['source'], 'legs' => $legs];
+        return [
+            ...$route['geometry'],
+            'source' => $route['source'],
+            // Why some legs are straight lines (null when every leg follows streets).
+            'problem' => $route['problem'],
+            'problem_text' => $route['problem'] ? RoutingService::PROBLEMS[$route['problem']] : null,
+            'legs' => $legs,
+        ];
     }
 
     public function point(Place $place): array
