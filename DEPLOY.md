@@ -4,6 +4,8 @@ The backend runs on one free cloud server: API, Postgres/PostGIS, Redis, live up
 
 Cost: ₱0 for the server, the web address and Android APK builds. Optional later: Google Play US$25 one-time, Apple US$99/year.
 
+Oracle asks for a card to verify you. For hosting with no card at all (Render + Neon, fewer features), see [DEPLOY-FREE.md](DEPLOY-FREE.md).
+
 ---
 
 ## Part A: Get a free server (Oracle Cloud Always Free)

@@ -10,6 +10,7 @@ use App\Models\PlanStop;
 use App\Models\User;
 use App\Services\Places\PlacePhotos;
 use App\Services\Places\PriceResolver;
+use App\Services\Plans\PlanAudience;
 use App\Services\Plans\PlanBroadcaster;
 use App\Services\Plans\PlanService;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,6 +35,7 @@ class PlanController extends Controller
         private readonly PlanService $plans,
         private readonly PlanBroadcaster $broadcast,
         private readonly PlacePhotos $photos,
+        private readonly PlanAudience $audience,
     ) {}
 
     // ---- Plans -------------------------------------------------------------------------
@@ -80,7 +82,7 @@ class PlanController extends Controller
     private function listQuery(User $user): Builder
     {
         return DatePlan::visibleTo($user)
-            ->with(['creator', 'stops:id,plan_id,place_id,position', 'stops.place:id,category'])
+            ->with(['creator', 'group:id,name,emoji', 'stops:id,plan_id,place_id,position', 'stops.place:id,category'])
             ->withCount(['stops', 'stops as stops_done_count' => fn ($q) => $q->whereNotNull('completed_at')]);
     }
 
@@ -103,6 +105,7 @@ class PlanController extends Controller
                 'status' => $p->status,
                 'budget_total' => $p->budget_total,
                 'party_size' => $p->partySize(),
+                'party' => $p->audience(),
                 'stops' => $p->stops_count,
                 'stops_done' => $p->stops_done_count,
                 'created_by' => $p->creator->name,
@@ -120,12 +123,14 @@ class PlanController extends Controller
         $data = $request->validate($this->planRules(required: true));
         $user = $request->user();
 
+        $audience = $this->audience->resolve($user, $data);
         $plan = DatePlan::create([
             ...$data,
+            ...$audience,
             'created_by' => $user->id,
             'transport' => $data['transport'] ?? $user->preferences?->transport ?? 'commute',
             'budget_total' => array_key_exists('budget_total', $data) ? $data['budget_total'] : $user->preferences?->budget_per_date,
-            'party_size' => $data['party_size'] ?? $user->defaultPartySize(),
+            'party_size' => $data['party_size'] ?? $audience['party_size'] ?? $this->audience->sizeFor($audience),
         ]);
 
         $this->broadcast->changed($plan, $user);
@@ -142,13 +147,18 @@ class PlanController extends Controller
     {
         $plan = $this->plan($request->user(), $id);
         $data = $request->validate([...$this->planRules(required: false), 'status' => ['sometimes', Rule::in(DatePlan::STATUSES)]]);
-        $plan->update($data);
+        $before = $plan->memberIds();
+        $plan->update([...$data, ...$this->audience->resolve($request->user(), $data, $plan)]);
 
         if (array_key_exists('transport', $data)) {
             $this->plans->refreshTravel($plan);
         }
 
-        return $this->changed($request->user(), $plan);
+        // A new audience: people who lost the plan hear about it too, so it leaves their lists.
+        $plan = $plan->fresh();
+        $this->broadcast->changed($plan, $request->user(), 'updated', array_values(array_unique([...$before, ...$plan->memberIds()])));
+
+        return response()->json(['plan' => new PlanResource($plan)]);
     }
 
     public function destroy(Request $request, int $id): JsonResponse
@@ -324,6 +334,7 @@ class PlanController extends Controller
             'start_time' => [$req, 'date_format:H:i'],
             'budget_total' => ['sometimes', 'nullable', 'integer', 'between:0,1000000'],
             'party_size' => ['sometimes', 'integer', 'between:1,'.DatePlan::MAX_PARTY],
+            ...PlanAudience::rules(),
             'transport' => ['sometimes', Rule::in(DatePlan::TRANSPORT)],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ];

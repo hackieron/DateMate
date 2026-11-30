@@ -58,52 +58,43 @@ class User extends Authenticatable
         return $this->email_verified_at !== null;
     }
 
-    /** Active couple or group (a user has at most one). */
+    /** Every couple and circle the user is in. */
     public function couples(): BelongsToMany
     {
         return $this->belongsToMany(Couple::class, 'couple_members')->withPivot('joined_at');
     }
 
+    /** The user's couple with a partner (or waiting for one). A user has at most one. */
     public function couple(): ?Couple
     {
-        return $this->couples()->first();
+        return $this->couples()->where('kind', 'couple')->first();
     }
 
-    /** Everyone else the user plans with (their partner, or the rest of their group). */
-    public function companions(): Collection
+    /** Groups ("circles") the user is in; there can be many. Newest joined first. */
+    public function circles(): BelongsToMany
     {
-        return $this->couple()?->othersThan($this) ?? collect();
+        return $this->couples()->where('kind', 'group')->orderByPivot('joined_at', 'desc');
     }
 
-    /** The user plus everyone they plan with. Plans, favorites, photos and AI limits are shared by these. */
-    public function circleIds(): array
+    public function partner(): ?User
     {
-        return [$this->id, ...$this->companions()->pluck('id')->all()];
+        return $this->couple()?->partnerOf($this);
+    }
+
+    /** The user and their partner. Saved spots, photos and the daily AI limits are shared by these. */
+    public function coupleIds(): array
+    {
+        return array_values(array_filter([$this->id, $this->partner()?->id]));
     }
 
     /**
-     * Who the user plans for: the kind of couple or group they are linked in, otherwise the choice in
-     * their preferences (a couple or group still waiting for people to join, or solo).
+     * Who the user usually plans for (solo, couple or group): the default audience for new plans.
+     * Each plan still picks its own.
      */
     public function mode(): string
     {
-        $couple = $this->couple();
-        if ($couple?->isLinked()) {
-            return $couple->kind;
-        }
-
         // A fresh read: the cached relation may be from before the preferences were saved.
-        return $this->preferences()->value('party') ?? ($couple?->kind ?? 'couple');
-    }
-
-    /** How many people a new plan is for, by default. */
-    public function defaultPartySize(): int
-    {
-        return match ($this->mode()) {
-            'solo' => 1,
-            'group' => max(3, $this->couple()?->memberCount() ?? 0),
-            default => 2,
-        };
+        return $this->preferences()->value('party') ?? 'couple';
     }
 
     public function interests(): BelongsToMany

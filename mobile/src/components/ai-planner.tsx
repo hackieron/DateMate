@@ -3,13 +3,15 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 
+import { AudiencePicker, type Audience } from '@/components/audience-picker';
+import { PeopleStepper } from '@/components/pickers';
 import { ArrowAction, Body, Button, Card, Chip, ErrorText, Segmented } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { AREAS, plannerLabel, useAiUsage, useGeneratePlan, type AiResult } from '@/lib/ai';
 import { ApiError } from '@/lib/api';
-import type { Plan } from '@/lib/plans';
-import { useAuth } from '@/stores/auth';
+import { flushPlanEdits } from '@/lib/plan-edits';
+import { MAX_PARTY, type Plan } from '@/lib/plans';
 import { useProfile } from '@/lib/queries';
 
 const VIBES = [
@@ -26,8 +28,9 @@ const SETTINGS: { value: Setting; label: string }[] = [
 const STOPS = [2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }));
 
 /**
- * "Plan it for us": pick an area, vibe and number of stops; the server proposes a full date.
- * On a plan that already has stops it replaces them.
+ * "Plan it for us": pick who's going (just me, my partner or one of my circles), an area, vibe and
+ * number of stops; the server proposes a full plan for those people. On a plan that already has
+ * stops it replaces them.
  */
 export function AiPlanner({
   plan,
@@ -40,9 +43,13 @@ export function AiPlanner({
   onCancel?: () => void;
 }) {
   const c = useTheme();
-  const solo = useAuth((s) => s.user?.mode === 'solo') || plan.party_size === 1;
-  const group = plan.party_size > 2;
   const prefs = useProfile().data?.preferences;
+  // Who's going: starts as the plan's own audience.
+  const [audience, setAudience] = useState<Audience>({ type: plan.party.type, groupId: plan.party.group?.id ?? null });
+  const [people, setPeople] = useState(plan.party_size);
+  const solo = audience.type === 'solo';
+  const group = audience.type === 'group';
+  const audienceChanged = audience.type !== plan.party.type || audience.groupId !== (plan.party.group?.id ?? null);
   const usage = useAiUsage();
   const generate = useGeneratePlan(plan.id);
   const hasStops = plan.stops.length > 0;
@@ -71,11 +78,21 @@ export function AiPlanner({
     }
   };
 
-  const submit = () =>
+  const submit = () => {
+    flushPlanEdits(plan.id);
     generate.mutate(
-      { lat: area.lat, lng: area.lng, stops, vibe: vibeValue, setting: setting === 'any' ? undefined : setting },
+      {
+        lat: area.lat,
+        lng: area.lng,
+        stops,
+        vibe: vibeValue,
+        setting: setting === 'any' ? undefined : setting,
+        ...(audienceChanged ? { party_type: audience.type, group_id: audience.groupId } : {}),
+        ...(people !== plan.party_size || audienceChanged ? { party_size: people } : {}),
+      },
       { onSuccess: onDone },
     );
+  };
 
   return (
     <Card>
@@ -92,10 +109,25 @@ export function AiPlanner({
           <Text style={{ color: c.textSecondary, fontSize: 13 }}>{solo
               ? 'Picks spots you’ll enjoy that are in budget, open and close together.'
               : group
-                ? 'Picks spots your group will enjoy that are in budget, open and close together.'
+                ? 'Picks spots your circle will enjoy that are in budget, open and close together.'
                 : 'Picks spots you’ll both enjoy that are in budget, open and close together.'}</Text>
         </View>
       </View>
+
+      <Group title="Who's going" icon={{ ios: 'person.2', android: 'group', web: 'group' }}>
+        <AudiencePicker
+          value={audience}
+          disabled={!plan.can_change_party}
+          onChange={(next, size) => {
+            setAudience(next);
+            setPeople(size);
+          }}
+        />
+        {plan.can_change_party ? null : <Body muted>Only the person who made this plan can change who it&apos;s for.</Body>}
+        <View style={{ alignItems: 'center' }}>
+          <PeopleStepper value={people} max={MAX_PARTY} onChange={setPeople} />
+        </View>
+      </Group>
 
       <Group title="Where" icon={{ ios: 'mappin', android: 'location_on', web: 'location_on' }}>
         {/* One line that scrolls, so eight areas don't take half the screen. */}
@@ -126,10 +158,10 @@ export function AiPlanner({
       {generate.isPending ? (
         <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', gap: Spacing.two, alignItems: 'center', justifyContent: 'center', minHeight: 60 }}>
           <ActivityIndicator color={c.primary} />
-          <Text style={{ color: c.text, flexShrink: 1 }}>Planning your date. This can take a little while.</Text>
+          <Text style={{ color: c.text, flexShrink: 1 }}>{solo || group ? 'Planning your outing.' : 'Planning your date.'} This can take a little while.</Text>
         </View>
       ) : (
-        <ArrowAction title={hasStops ? 'Re-plan with AI' : 'Plan it for us'} onPress={submit} />
+        <ArrowAction title={hasStops ? 'Re-plan with AI' : solo ? 'Plan it for me' : 'Plan it for us'} onPress={submit} />
       )}
       {onCancel && !generate.isPending ? <Button title="Cancel" variant="link" onPress={onCancel} /> : null}
 

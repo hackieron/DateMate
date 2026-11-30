@@ -43,13 +43,12 @@ export default function Home() {
     });
   }, []);
 
-  // Someone joined (or the couple became a group) while we were polling.
+  // The partner joined while we were polling.
   const linked = !!couple.data?.linked;
-  const kind = couple.data?.kind;
   const loaded = couple.isSuccess;
   useEffect(() => {
-    if (loaded && (linked !== user?.has_partner || (linked && kind !== user?.mode))) void refreshMe();
-  }, [loaded, linked, kind, user?.has_partner, user?.mode]);
+    if (loaded && linked !== user?.has_partner) void refreshMe();
+  }, [loaded, linked, user?.has_partner]);
 
   if (!user) return null;
 
@@ -77,9 +76,11 @@ export default function Home() {
     <Screen top>
       <Header />
 
-      {/* Only until someone has joined. Solo planners aren't asked. */}
-      {couple.isSuccess && !linked && user.mode !== 'solo' ? (
-        <InvitePartner code={couple.data?.invite?.code} group={user.mode === 'group'} />
+      {/* A nudge that fits how they usually plan: a partner who hasn't joined, or no circle yet. */}
+      {couple.isSuccess && !linked && user.mode === 'couple' ? (
+        <InvitePartner code={couple.data?.invite?.code} group={false} />
+      ) : user.mode === 'group' && user.circles_count === 0 ? (
+        <InvitePartner group />
       ) : null}
 
       <PlanCalendar
@@ -245,14 +246,16 @@ function InvitePartner({ code, group }: { code?: string; group: boolean }) {
       <GlassFill color={c.backgroundSelected} />
       <Text style={{ color: c.text, fontSize: 15, lineHeight: 21 }}>
         {group
-          ? code
-            ? `Waiting for people to join your group with code ${code}.`
-            : 'Invite friends or family so you can plan outings together.'
+          ? 'Make a circle for your barkada, family or office friends, or join one with a code.'
           : code
             ? `Waiting for your partner to join with code ${code}.`
             : 'Invite your partner so you can plan dates together.'}
       </Text>
-      <Button title={code ? 'Show invite' : group ? 'Invite people' : 'Invite partner'} variant="secondary" onPress={() => router.push('/partner')} />
+      <Button
+        title={code ? 'Show invite' : group ? 'Set up a circle' : 'Invite partner'}
+        variant="secondary"
+        onPress={() => router.push('/partner')}
+      />
     </View>
   );
 }

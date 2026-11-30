@@ -6,14 +6,16 @@ use App\Models\CoupleInvite;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 
-/** @mixin \App\Models\Couple */
+/** A couple or a circle (`kind`). @mixin \App\Models\Couple */
 class CoupleResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
         $this->loadMissing('members.interests');
-        $members = $this->members;
+        // Owner first, then in the order people joined.
+        $members = $this->members->sortBy(fn (User $m) => [$m->id !== $this->created_by, (string) $m->pivot->joined_at, $m->id])->values();
         $linked = $members->count() >= 2;
         $full = $members->count() >= $this->maxMembers();
 
@@ -43,9 +45,13 @@ class CoupleResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
+            'emoji' => $this->emoji,
             'anniversary' => $this->anniversary?->toDateString(),
             'kind' => $this->kind,
             'max_members' => $this->maxMembers(),
+            // Who runs a circle (can remove people). Passed on when they leave.
+            'owner_id' => $this->created_by,
+            'is_owner' => $this->created_by === $request->user()?->id,
             // At least two people in it.
             'linked' => $linked,
             // No room for anyone else (a couple once both partners are in).
@@ -55,6 +61,7 @@ class CoupleResource extends JsonResource
                 'name' => $m->name,
                 'avatar_url' => $m->avatar_url,
                 'is_me' => $m->id === $request->user()?->id,
+                'joined_at' => $m->pivot->joined_at ? Carbon::parse($m->pivot->joined_at)->toIso8601String() : null,
                 'interests' => $m->interests->map(fn ($i) => [
                     'slug' => $i->slug,
                     'name' => $i->name,

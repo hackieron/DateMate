@@ -31,7 +31,7 @@ class PlacePhotos
         $jpeg = UploadedPicture::jpeg($source, max(1, (int) round($width * $scale)), max(1, (int) round($height * $scale)), 0, 0, $width, $height);
 
         $file = Str::random(40).'.jpg';
-        Storage::disk('local')->put("place-photos/$file", $jpeg);
+        Storage::disk(config('filesystems.uploads'))->put("place-photos/$file", $jpeg);
         DB::table('place_photos')->insert([
             'place_id' => $placeId, 'user_id' => $user->id, 'file' => $file, 'created_at' => now(), 'updated_at' => now(),
         ]);
@@ -44,10 +44,10 @@ class PlacePhotos
         abort_unless((bool) $photo, 404);
 
         DB::table('place_photos')->where('id', $photo->id)->delete();
-        Storage::disk('local')->delete("place-photos/{$photo->file}");
+        Storage::disk(config('filesystems.uploads'))->delete("place-photos/{$photo->file}");
     }
 
-    /** Photos of one place by the user and the people they plan with, newest first. */
+    /** Photos of one place by the user and their partner, newest first. */
     public function forCouple(User $user, int $placeId): Collection
     {
         return DB::table('place_photos')->where('place_photos.place_id', $placeId)->whereIn('place_photos.user_id', $this->coupleIds($user))
@@ -93,9 +93,9 @@ class PlacePhotos
     public function response(int $photoId): Response
     {
         $file = DB::table('place_photos')->where('id', $photoId)->value('file');
-        abort_unless($file && Storage::disk('local')->exists("place-photos/$file"), 404);
+        abort_unless($file && Storage::disk(config('filesystems.uploads'))->exists("place-photos/$file"), 404);
 
-        return Storage::disk('local')->response("place-photos/$file", null, [
+        return Storage::disk(config('filesystems.uploads'))->response("place-photos/$file", null, [
             'Content-Type' => 'image/jpeg',
             'Cache-Control' => 'private, max-age=86400',
         ]);
@@ -112,6 +112,6 @@ class PlacePhotos
 
     private function coupleIds(User $user): array
     {
-        return $user->circleIds();
+        return $user->coupleIds();
     }
 }

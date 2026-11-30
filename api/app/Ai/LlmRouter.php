@@ -5,6 +5,7 @@ namespace App\Ai;
 use App\Ai\Providers\GeminiProvider;
 use App\Ai\Providers\GroqProvider;
 use Closure;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Tries each configured provider in order (config/ai.php). A reply that fails validation gets
@@ -54,6 +55,8 @@ class LlmRouter
                     return ['result' => $validate($response->data), 'response' => $response];
                 } catch (LlmException $e) {
                     $this->errors[] = "{$provider->name()}: {$e->getMessage()}";
+                    // The app only says the AI is busy, so keep the real reason (a retired model, a bad key) findable.
+                    Log::warning("AI {$provider->name()} ({$provider->model()}) failed [{$e->reason}]: {$e->getMessage()}");
 
                     if ($e->reason !== 'invalid' || $attempt === 2) {
                         break;

@@ -1,0 +1,36 @@
+# Free hosting image (Render free web service): Laravel (PHP-FPM), live updates (Reverb) and
+# Caddy in one container, all on Render's single port. See DEPLOY-FREE.md.
+# The Oracle/one-server setup keeps using Dockerfile + infra/docker-compose.prod.yml.
+FROM php:8.3-fpm-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq-dev libzip-dev libicu-dev libjpeg62-turbo-dev libpng-dev libwebp-dev unzip git \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install pdo_pgsql pgsql zip intl pcntl opcache bcmath gd exif \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=caddy:2.8 /usr/bin/caddy /usr/bin/caddy
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+COPY docker/php.ini /usr/local/etc/php/conf.d/zz-datemate.ini
+# The free instance has 512 MB for everything, so PHP gets less than on the one-server setup.
+COPY docker/render/php.ini /usr/local/etc/php/conf.d/zz-render.ini
+COPY docker/render/fpm-pool.conf /usr/local/etc/php-fpm.d/zz-render.conf
+COPY docker/render/Caddyfile /etc/caddy/Caddyfile
+COPY docker/render/start.sh /usr/local/bin/datemate-start
+
+WORKDIR /var/www/html
+
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+
+COPY . .
+RUN composer dump-autoload --optimize --no-dev \
+    && chown -R www-data:www-data storage bootstrap/cache \
+    && sed -i 's/\r$//' /usr/local/bin/datemate-start \
+    && chmod +x /usr/local/bin/datemate-start
+
+# Render sets PORT (10000 by default).
+ENV PORT=10000
+EXPOSE 10000
+CMD ["datemate-start"]

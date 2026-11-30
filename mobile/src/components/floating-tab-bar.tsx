@@ -30,7 +30,7 @@ const ICONS: Record<string, SymbolViewProps['name']> = {
   index: { ios: 'house', android: 'home', web: 'home' },
   explore: { ios: 'map', android: 'map', web: 'map' },
   saved: { ios: 'heart', android: 'favorite', web: 'favorite' },
-  profile: { ios: 'gearshape', android: 'settings', web: 'settings' },
+  partner: { ios: 'person.2', android: 'group', web: 'group' },
 };
 
 /** The bottom navigation: floats over the screen, with "new date plan" raised in the middle. */

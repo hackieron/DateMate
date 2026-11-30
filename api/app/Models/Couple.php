@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 /**
- * The people a user plans with: a couple (2) or a group (up to GROUP_MAX). Solo users have none.
- * The table keeps its original "couples" name; `kind` says which it is.
+ * A couple (2 people) or a circle (`kind = group`, up to GROUP_MAX). A user has at most one couple
+ * but can be in many circles. The table keeps its original "couples" name.
  */
 class Couple extends Model
 {
@@ -17,7 +17,10 @@ class Couple extends Model
 
     public const GROUP_MAX = 10;
 
-    protected $fillable = ['name', 'anniversary', 'created_by', 'kind'];
+    protected $fillable = ['name', 'anniversary', 'created_by', 'kind', 'emoji'];
+
+    /** Circles one person can be in at once. */
+    public const MAX_CIRCLES = 20;
 
     protected $attributes = ['kind' => 'couple'];
 
@@ -70,6 +73,11 @@ class Couple extends Model
     public function othersThan(User $user)
     {
         return $this->members->reject(fn (User $m) => $m->id === $user->id)->values();
+    }
+
+    public function hasMember(User $user): bool
+    {
+        return $this->members()->whereKey($user->id)->exists();
     }
 
     /** The other person in a couple (the first other member of a group). */

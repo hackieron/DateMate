@@ -48,7 +48,7 @@ class GeminiProvider implements LlmProvider
             throw new LlmException('Gemini quota reached', 'quota');
         }
         if ($res->failed()) {
-            throw new LlmException("Gemini HTTP {$res->status()}: ".mb_substr($res->body(), 0, 200), $res->status() === 400 ? 'config' : 'unavailable');
+            throw new LlmException("Gemini HTTP {$res->status()}: ".mb_substr($res->body(), 0, 200), in_array($res->status(), [400, 401, 403, 404], true) ? 'config' : 'unavailable');
         }
 
         $text = $res->json('candidates.0.content.parts.0.text');

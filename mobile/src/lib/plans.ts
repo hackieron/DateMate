@@ -44,6 +44,9 @@ export type Plan = {
   budget_total: number | null;
   /** How many people go. Totals and budgets cover all of them. */
   party_size: number;
+  /** Who it's for. Only its creator can change it. */
+  party: PlanParty;
+  can_change_party: boolean;
   transport: Transport;
   status: 'planned' | 'in_progress' | 'done';
   notes: string | null;
@@ -64,6 +67,7 @@ export type PlanListItem = {
   status: Plan['status'];
   budget_total: number | null;
   party_size: number;
+  party: PlanParty;
   stops: number;
   stops_done: number;
   created_by: string;
@@ -85,9 +89,22 @@ export type NewPlan = {
   start_time: string;
   budget_total: number | null;
   transport: Transport;
-  /** Leave out to use the default for solo (1), couple (2) or group. */
+  /** Leave out to use the default for the audience: solo 1, couple 2, a circle its size. */
   party_size?: number;
+  party_type?: PartyType;
+  group_id?: number | null;
 };
+
+/** Who a plan is for: just its creator, them and their partner, or one circle. */
+export type PartyType = 'solo' | 'couple' | 'group';
+export type PlanParty = { type: PartyType; group: { id: number; name: string | null; emoji: string | null } | null };
+
+/** "Just you", "With Ben", "🎤 Barkada". */
+export function audienceLabel(party: PlanParty, partnerName?: string | null) {
+  if (party.type === 'solo') return 'Just you';
+  if (party.type === 'group') return party.group ? `${party.group.emoji ?? '👥'} ${party.group.name ?? 'Circle'}` : 'A circle you left';
+  return partnerName ? `With ${partnerName}` : 'Couple';
+}
 
 export const MAX_PARTY = 20;
 
@@ -122,9 +139,25 @@ export function usePlan(id: number) {
   });
 }
 
-function savePlan(plan: Plan) {
+/** One plan's saves go to the server one at a time, in the order they were made. */
+export const planScope = (planId: number) => ({ id: `plan-${planId}` });
+
+/** Stores a plan the server just returned. */
+export async function putPlan(plan: Plan) {
+  const filter = { queryKey: ['plan', plan.id], exact: true };
+  // A reload that began before this save could answer later with the old values.
+  const reloading = queryClient.isFetching(filter) > 0;
+  if (reloading) await queryClient.cancelQueries(filter);
   queryClient.setQueryData(['plan', plan.id], plan);
+  // Ask again, in case that reload was for someone else's change.
+  if (reloading) void queryClient.invalidateQueries(filter);
+}
+
+export async function savePlan(plan: Plan) {
+  await putPlan(plan);
   queryClient.invalidateQueries({ queryKey: ['plans'] });
+  // Circle pages list their upcoming plans.
+  queryClient.invalidateQueries({ queryKey: ['circles'] });
 }
 
 export function useCreatePlan() {
@@ -137,6 +170,7 @@ export function useCreatePlan() {
 /** Any plan edit: every endpoint returns the fresh plan. */
 export function usePlanAction(planId: number) {
   return useMutation({
+    scope: planScope(planId),
     mutationFn: ({ path, method = 'POST', body }: { path: string; method?: string; body?: unknown }) =>
       api<{ plan: Plan }>(path, { method, body }).then((r) => r.plan),
     onSuccess: savePlan,
@@ -153,6 +187,7 @@ export function useDeletePlan() {
     onSuccess: (_, id) => {
       queryClient.removeQueries({ queryKey: ['plan', id] });
       queryClient.invalidateQueries({ queryKey: ['plans'] });
+      queryClient.invalidateQueries({ queryKey: ['circles'] });
     },
   });
 }
@@ -168,6 +203,28 @@ export function formatTime(hhmm: string | null): string {
 export function formatDate(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/**
+ * Reads a typed time as "HH:MM", or null if it isn't one: "7", "730pm", "7:30 PM", "19:30".
+ * Without AM or PM, 1 to 12 keeps the half of the day that `current` is in.
+ */
+export function parseTime(typed: string, current: string): string | null {
+  const match = typed.replace(/\s/g, '').toLowerCase().match(/^(\d{1,2})(?:[:.h]?(\d{2}))?(?:([ap])\.?(?:m\.?)?)?$/);
+  if (!match) return null;
+  const [, hours, mins = '00', half] = match;
+  let h = Number(hours);
+  if (Number(mins) > 59) return null;
+
+  if (half) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (half === 'p' ? 12 : 0);
+  } else if (h >= 1 && h <= 12 && !hours.startsWith('0')) {
+    h = (h % 12) + (Number(current.slice(0, 2)) >= 12 ? 12 : 0);
+  } else if (h > 23) {
+    return null;
+  }
+  return `${String(h).padStart(2, '0')}:${mins}`;
 }
 
 export function addMinutes(hhmm: string, delta: number): string {

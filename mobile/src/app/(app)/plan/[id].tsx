@@ -1,9 +1,10 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import { AiPlanner } from '@/components/ai-planner';
+import { AudiencePicker } from '@/components/audience-picker';
 import { GlassFill } from '@/components/glass';
 import { PartnerViewing, PARTNER_VIEWING_SPACE } from '@/components/partner-viewing';
 import { DatePicker, DurationStepper, PeopleStepper, TimeStepper } from '@/components/pickers';
@@ -15,8 +16,10 @@ import { plannerLabel, useTweakStop, type AiResult, type TweakAction } from '@/l
 import { ApiError } from '@/lib/api';
 import { categoryIcon } from '@/lib/category-icons';
 import { formatDistance, peso } from '@/lib/places';
+import { editPlan, flushPlanEdits, usePlanWithEdits } from '@/lib/plan-edits';
 import {
   formatDate,
+  audienceLabel,
   formatTime,
   MAX_PARTY,
   partyLabel,
@@ -28,6 +31,7 @@ import {
   type PlanStop,
   type Transport,
 } from '@/lib/plans';
+import { useCouple } from '@/lib/queries';
 import { usePlanViewers } from '@/lib/realtime';
 import { useAuth } from '@/stores/auth';
 import { toast } from '@/stores/toast';
@@ -49,6 +53,9 @@ export default function PlanScreen() {
   const planId = Number(id);
   const plan = usePlan(planId);
   const act = usePlanAction(planId);
+  const shownPlan = usePlanWithEdits(plan.data);
+  // Leaving the page doesn't wait for the pause that follows a tap.
+  useFocusEffect(useCallback(() => () => flushPlanEdits(planId), [planId]));
   const me = useAuth((s) => s.user?.id);
   const viewers = usePlanViewers(planId).filter((v) => v.id !== me);
   const [view, setView] = useState<Tab>('schedule');
@@ -64,7 +71,7 @@ export default function PlanScreen() {
       </Screen>
     );
   }
-  if (!plan.data) {
+  if (!shownPlan) {
     return (
       <Screen top>
         <BackHeader title="Plan" onBack={back} />
@@ -76,7 +83,12 @@ export default function PlanScreen() {
     );
   }
 
-  const p = plan.data;
+  const p = shownPlan;
+  // Edits still waiting go first, so they can't arrive later and undo this one.
+  const run: Act = (a) => {
+    flushPlanEdits(planId);
+    act.mutate(a);
+  };
   const pending: Pending = (path) => act.isPending && act.variables?.path === path;
   const hasMap = p.stops.some((s) => s.place);
   const shown = view === 'map' && !hasMap ? 'schedule' : view;
@@ -95,7 +107,7 @@ export default function PlanScreen() {
         <ErrorText>{act.error instanceof ApiError ? act.error.message : undefined}</ErrorText>
 
         {editing ? (
-          <PlanSettings plan={p} onAct={act.mutate} onClose={() => setEditing(false)} />
+          <PlanSettings plan={p} onAct={run} onClose={() => setEditing(false)} />
         ) : (
           <>
             <Segmented<Tab>
@@ -114,16 +126,16 @@ export default function PlanScreen() {
                 <AiPlanner plan={p} onDone={onAi} onCancel={() => setReplanning(false)} />
               ) : (
                 <>
-                  <Issues plan={p} onAct={act.mutate} pending={pending} />
+                  <Issues plan={p} onAct={run} pending={pending} />
                   {p.ai_summary && p.stops.length ? <Summarized text={p.ai_summary} /> : null}
                   {p.stops.length === 0 ? <AiPlanner plan={p} onDone={onAi} /> : null}
-                  <Timeline plan={p} onAct={act.mutate} pending={pending} onAi={onAi} />
-                  <Actions plan={p} onAct={act.mutate} pending={pending} onReplan={() => setReplanning(true)} />
+                  <Timeline plan={p} onAct={run} pending={pending} onAi={onAi} />
+                  <Actions plan={p} onAct={run} pending={pending} onReplan={() => setReplanning(true)} />
                 </>
               )
             ) : null}
             {shown === 'map' ? <RouteMap plan={p} /> : null}
-            {shown === 'checklist' ? <Checklist plan={p} onAct={act.mutate} pending={pending} /> : null}
+            {shown === 'checklist' ? <Checklist plan={p} onAct={run} pending={pending} /> : null}
           </>
         )}
 
@@ -148,6 +160,8 @@ function IconLine({ icon, text }: { icon: SymbolViewProps['name']; text: string 
 /** The whole plan at a glance: when, how, what it costs and how far along it is. */
 function Summary({ plan, editing, onEdit }: { plan: Plan; editing: boolean; onEdit: () => void }) {
   const c = useTheme();
+  const couple = useCouple();
+  const partnerName = couple.data?.linked ? couple.data.members.find((m) => !m.is_me)?.name : null;
   const { estimated, spent, stops, stops_done, end_time } = plan.totals;
   const budget = plan.budget_total;
   const used = spent || estimated;
@@ -166,7 +180,11 @@ function Summary({ plan, editing, onEdit }: { plan: Plan; editing: boolean; onEd
           <IconLine icon={TRANSPORT[plan.transport].icon} text={TRANSPORT[plan.transport].label} />
           <IconLine
             icon={{ ios: 'person.2', android: 'group', web: 'group' }}
-            text={plan.party_size === 1 ? 'Just you' : `${plan.party_size} people`}
+            text={
+              plan.party.type === 'solo' && plan.party_size === 1
+                ? 'Just you'
+                : `${audienceLabel(plan.party, partnerName)} · ${plan.party_size} ${plan.party_size === 1 ? 'person' : 'people'}`
+            }
           />
         </View>
         <Chip label={editing ? 'Close' : 'Edit'} onPress={onEdit} />
@@ -359,7 +377,7 @@ function StopCard({
 }) {
   const c = useTheme();
   const done = !!stop.completed_at;
-  const tweak = useTweakStop();
+  const tweak = useTweakStop(plan.id);
   const tweaks: [TweakAction, string][] = [
     ['swap', 'Swap'],
     ['cheaper', 'Cheaper'],
@@ -499,7 +517,9 @@ function StopCard({
                     loading={tweak.isPending && tweak.variables?.action === action}
                     // One search at a time.
                     onPress={() => {
-                      if (!tweak.isPending) tweak.mutate({ stopId: stop.id, action }, { onSuccess: onAi });
+                      if (tweak.isPending) return;
+                      flushPlanEdits(plan.id);
+                      tweak.mutate({ stopId: stop.id, action }, { onSuccess: onAi });
                     }}
                   />
                 ))}
@@ -509,11 +529,18 @@ function StopCard({
 
           <View style={{ gap: Spacing.one }}>
             <Text style={{ color: c.text, fontWeight: '700' }}>Starts at</Text>
-            <TimeStepper value={stop.start_time} onChange={(t) => patch({ start_time: t })} />
+            <TimeStepper
+              label={`${stop.name} start time`}
+              value={stop.start_time}
+              onChange={(start_time) => editPlan(plan.id, `/stops/${stop.id}`, { start_time })}
+            />
           </View>
           <View style={{ gap: Spacing.one }}>
             <Text style={{ color: c.text, fontWeight: '700' }}>How long</Text>
-            <DurationStepper value={stop.duration_min} onChange={(m) => patch({ duration_min: m })} />
+            <DurationStepper
+              value={stop.duration_min}
+              onChange={(duration_min) => editPlan(plan.id, `/stops/${stop.id}`, { duration_min })}
+            />
           </View>
           <Field
             label="Cost per person (₱)"
@@ -631,8 +658,18 @@ function PlanSettings({ plan, onAct, onClose }: { plan: Plan; onAct: Act; onClos
     <Card>
       <SectionTitle>Plan details</SectionTitle>
       <DatePicker value={plan.date} onChange={(date) => update({ date })} />
-      <TimeStepper value={plan.start_time} onChange={(start_time) => update({ start_time })} />
-      <PeopleStepper value={plan.party_size} max={MAX_PARTY} onChange={(party_size) => update({ party_size })} />
+      <TimeStepper value={plan.start_time} onChange={(start_time) => editPlan(plan.id, `/plans/${plan.id}`, { start_time })} />
+      {plan.can_change_party ? (
+        <AudiencePicker
+          value={{ type: plan.party.type, groupId: plan.party.group?.id ?? null }}
+          onChange={(next) => update({ party_type: next.type, group_id: next.groupId })}
+        />
+      ) : null}
+      <PeopleStepper
+        value={plan.party_size}
+        max={MAX_PARTY}
+        onChange={(party_size) => editPlan(plan.id, `/plans/${plan.id}`, { party_size })}
+      />
       <ChipRow>
         {[1000, 2000, 3500, 5000, 8000].map((b) => (
           <Chip key={b} label={peso(b)} selected={plan.budget_total === b} onPress={() => update({ budget_total: b })} />
@@ -648,9 +685,11 @@ function PlanSettings({ plan, onAct, onClose }: { plan: Plan; onAct: Act; onClos
         title={confirmDelete ? (plan.party_size > 1 ? 'Yes, delete this plan for everyone' : 'Yes, delete this plan') : 'Delete plan'}
         variant="secondary"
         loading={del.isPending}
-        onPress={() =>
-          confirmDelete ? del.mutate(plan.id, { onSuccess: () => router.replace('/') }) : setConfirmDelete(true)
-        }
+        onPress={() => {
+          if (!confirmDelete) return setConfirmDelete(true);
+          flushPlanEdits(plan.id);
+          del.mutate(plan.id, { onSuccess: () => router.replace('/') });
+        }}
       />
       <Button title="Done" variant="link" onPress={onClose} />
     </Card>

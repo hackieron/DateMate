@@ -5,8 +5,9 @@ namespace App\Ai;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
-/** Daily AI limits per couple or group (everyone in it shares one allowance) and the usage log. */
+/** Daily AI limits per person, shared with their partner if they have one, and the usage log. */
 class AiUsage
 {
     public function remaining(User $user, string $kind): int
@@ -33,13 +34,14 @@ class AiUsage
             'tokens_in' => $response?->tokensIn,
             'tokens_out' => $response?->tokensOut,
             'duration_ms' => $ms,
-            'error' => $errors ? mb_substr(implode(' | ', $errors), 0, 300) : null,
+            // Shortened one by one, so a long first error can't hide the next provider's.
+            'error' => $errors ? mb_substr(implode(' | ', array_map(fn ($e) => Str::limit(Str::squish($e), 140), $errors)), 0, 300) : null,
             'created_at' => now(),
         ]);
     }
 
     private function coupleIds(User $user): array
     {
-        return $user->circleIds();
+        return $user->coupleIds();
     }
 }

@@ -3,6 +3,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useState } from 'react';
 import { Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
+import { AudiencePicker, defaultAudience, type Audience } from '@/components/audience-picker';
 import { CalendarPicture } from '@/components/calendar-picture';
 import { DatePicker, PeopleStepper, TimeStepper } from '@/components/pickers';
 import { ArrowAction, ChoiceTile, ErrorText, Screen, SectionCard } from '@/components/ui';
@@ -11,7 +12,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { peso } from '@/lib/places';
 import { localIsoDate, MAX_PARTY, partyLabel, useCreatePlan, type Transport } from '@/lib/plans';
-import { useCouple, useProfile } from '@/lib/queries';
+import { useCircles, useProfile } from '@/lib/queries';
 import { useAuth, type Party } from '@/stores/auth';
 
 /** The name a plan gets when none is typed. */
@@ -41,13 +42,17 @@ export default function NewPlan() {
   const prefs = useProfile().data?.preferences;
   const create = useCreatePlan();
   const mode = useAuth((s) => s.user?.mode ?? 'couple');
-  const members = useCouple().data?.members.length ?? 0;
+  const circles = useCircles().data?.circles ?? [];
+  // The calendar can pass the day that was tapped, a circle its id, and the People tab the partner.
+  const params = useLocalSearchParams<{ date?: string; group?: string; with?: string }>();
+  const asked = params.date;
+  const [chosen, setChosen] = useState<Audience | undefined>(undefined);
+  const audience = chosen ?? defaultAudience(params.with === 'partner' ? 'couple' : mode, circles.map((c) => c.id), Number(params.group) || undefined);
+  const circle = audience.type === 'group' ? circles.find((c) => c.id === audience.groupId) : undefined;
   const [people, setPeople] = useState<number | undefined>(undefined);
-  // Solo plans are for one, couples for two, groups for everyone in the group (3 at least).
-  const peopleValue = people ?? (mode === 'solo' ? 1 : mode === 'group' ? Math.max(3, members) : 2);
+  // Solo plans are for one, couples for two, a circle's for everyone in it, until changed here.
+  const peopleValue = people ?? (audience.type === 'solo' ? 1 : circle ? Math.max(2, circle.members.length) : 2);
   const [title, setTitle] = useState('');
-  // The Plans calendar can pass the day that was tapped. Anything else falls back to Saturday.
-  const asked = useLocalSearchParams<{ date?: string }>().date;
   const [date, setDate] = useState(() =>
     asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= localIsoDate(new Date()) ? asked : nextSaturday(),
   );
@@ -65,19 +70,21 @@ export default function NewPlan() {
   const submit = () =>
     create.mutate(
       {
-        title: title.trim() || DEFAULT_TITLE[mode],
+        title: title.trim() || (circle?.name ? `${circle.name} outing` : DEFAULT_TITLE[audience.type]),
         date,
         start_time: start,
         budget_total: budgetValue,
         transport: transportValue,
         party_size: peopleValue,
+        party_type: audience.type,
+        group_id: audience.groupId,
       },
       { onSuccess: (plan) => router.replace({ pathname: '/plan/[id]', params: { id: String(plan.id) } }) },
     );
 
   return (
     <Screen top>
-      <Header mode={mode} />
+      <Header mode={audience.type} />
 
       <SectionCard icon={{ ios: 'mappin', android: 'location_on', web: 'location_on' }} title="Event name">
         <View
@@ -92,7 +99,7 @@ export default function NewPlan() {
             onChangeText={setTitle}
             maxLength={100}
             // Left empty, the plan is saved with this name.
-            placeholder={`e.g. ${DEFAULT_TITLE[mode]}`}
+            placeholder={`e.g. ${DEFAULT_TITLE[audience.type]}`}
             placeholderTextColor={c.textSecondary}
             accessibilityLabel="Event name"
             style={{ flex: 1, minWidth: 0, color: c.text, fontSize: 16, paddingVertical: 12 }}
@@ -110,8 +117,21 @@ export default function NewPlan() {
         title="Starting at"
         hint="You can adjust each stop's time later.">
         <View style={{ alignItems: 'center' }}>
-          <TimeStepper value={start} onChange={setStart} />
+          <TimeStepper value={start} onChange={setStart} live />
         </View>
+      </SectionCard>
+
+      <SectionCard
+        icon={{ ios: 'person.crop.circle.badge.checkmark', android: 'how_to_reg', web: 'how_to_reg' }}
+        title="Who's going?"
+        hint="Who can see and edit this plan. Being in circles doesn't stop you planning alone.">
+        <AudiencePicker
+          value={audience}
+          onChange={(next) => {
+            setChosen(next);
+            setPeople(undefined);
+          }}
+        />
       </SectionCard>
 
       <SectionCard
@@ -181,7 +201,7 @@ function Header({ mode }: { mode: Party }) {
           </Text>
         </View>
         <Text style={{ color: c.textSecondary, fontSize: 14 }}>
-          {mode === 'solo' ? 'Plan a day out for yourself.' : mode === 'group' ? 'Plan an outing with your group.' : 'Plan something special together!'}
+          {mode === 'solo' ? 'Plan a day out for yourself.' : mode === 'group' ? 'Plan an outing with your circle.' : 'Plan something special together!'}
         </Text>
       </View>
       {roomForPicture ? <CalendarPicture /> : null}

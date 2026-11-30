@@ -71,6 +71,7 @@ export function usePlanUpdates(userId: number | undefined) {
     const channel = `user.${userId}`;
     e.private(channel).listen('.plan.changed', (event: PlanChangedEvent) => {
       queryClient.invalidateQueries({ queryKey: ['plans'] });
+      queryClient.invalidateQueries({ queryKey: ['circles'] });
       queryClient.invalidateQueries({ queryKey: ['plan', event.plan_id] });
     });
     return () => e.leave(channel);

@@ -18,7 +18,9 @@ export function PlanMap({ stops, route, dark, primary, onSelect }: PlanMapProps)
   }, [boundsKey]);
 
   return (
-    <Map style={StyleSheet.absoluteFill} mapStyle={dark ? MAP_STYLE.dark : MAP_STYLE.light}>
+    // dragPan must be passed even though true is its default: only then does Android's map view
+    // stop the page's ScrollView from taking over its gestures (maplibre-react-native 11.5).
+    <Map style={StyleSheet.absoluteFill} mapStyle={dark ? MAP_STYLE.dark : MAP_STYLE.light} dragPan>
       <Camera
         ref={camera}
         initialViewState={bounds ? { bounds } : { center: [DEFAULT_CENTER.lng, DEFAULT_CENTER.lat], zoom: 12 }}

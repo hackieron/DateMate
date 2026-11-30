@@ -347,8 +347,21 @@ export function SectionTitle({ children, hint }: { children: ReactNode; hint?: s
   );
 }
 
-/** A tappable settings line: label on the left, current value and a chevron on the right. */
-export function ListRow({ label, value, onPress }: { label: string; value?: string; onPress: () => void }) {
+/** A tappable settings line: optional icon, label on the left, current value and a chevron on the right. */
+export function ListRow({
+  label,
+  value,
+  onPress,
+  icon,
+  last,
+}: {
+  label: string;
+  value?: string;
+  onPress: () => void;
+  icon?: SymbolViewProps['name'];
+  /** No divider under the last row of a group. */
+  last?: boolean;
+}) {
   const c = useTheme();
   return (
     <Pressable
@@ -356,8 +369,13 @@ export function ListRow({ label, value, onPress }: { label: string; value?: stri
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: Spacing.three,
-        borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border, opacity: pressed ? 0.6 : 1,
+        borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: c.border, opacity: pressed ? 0.6 : 1,
       })}>
+      {icon ? (
+        <View style={{ width: 32, height: 32, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: c.backgroundSelected }}>
+          <SymbolView name={icon} tintColor={c.primary} size={18} />
+        </View>
+      ) : null}
       <Text style={{ color: c.text, fontSize: 16 }}>{label}</Text>
       <Text numberOfLines={1} style={{ flex: 1, textAlign: 'right', color: c.textSecondary, fontSize: 14 }}>
         {value}

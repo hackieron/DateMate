@@ -9,17 +9,12 @@ import { useCouple } from '@/lib/queries';
 export default function Saved() {
   const favorites = useFavorites();
   const couple = useCouple().data;
-  const others = couple?.members.filter((m) => !m.is_me) ?? [];
+  // Saved spots are shared with a partner (not with circles).
+  const partner = couple?.linked ? couple.members.find((m) => !m.is_me) : undefined;
 
   return (
     <Screen top>
-      <Title subtitle={
-          others.length === 1
-            ? `Spots you or ${others[0].name} saved.`
-            : others.length
-              ? 'Spots anyone in your group saved.'
-              : 'Spots you saved.'
-        }>Saved spots</Title>
+      <Title subtitle={partner ? `Spots you or ${partner.name} saved.` : 'Spots you saved.'}>Saved spots</Title>
       {favorites.isLoading ? <ActivityIndicator /> : null}
       {favorites.isError ? <LoadFailed message={favorites.error.message} onRetry={() => favorites.refetch()} /> : null}
       {favorites.data?.length ? (

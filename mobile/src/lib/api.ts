@@ -68,7 +68,7 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
 }
 
-export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, options: { method?: string; body?: unknown; keepalive?: boolean } = {}): Promise<T> {
   let response: Response;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
@@ -82,6 +82,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
       signal: abort.signal,
+      keepalive: options.keepalive,
     });
   } catch {
     throw new ApiError(

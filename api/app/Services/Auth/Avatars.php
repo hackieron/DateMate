@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Profile pictures on the default local disk. `users.avatar_url` holds a server-relative path
+ * Profile pictures on the uploads disk (local, or S3 on free hosting). `users.avatar_url` holds a server-relative path
  * (the app adds its current server address, which can change), or a provider's full URL for
  * social accounts that never uploaded one.
  */
@@ -23,7 +23,7 @@ class Avatars
     {
         $jpeg = $this->squareJpeg($base64);
         $file = Str::random(40).'.jpg';
-        Storage::disk('local')->put("avatars/$file", $jpeg);
+        Storage::disk(config('filesystems.uploads'))->put("avatars/$file", $jpeg);
 
         $this->deleteFile($user);
         $user->update(['avatar_url' => self::PREFIX.$file]);
@@ -37,9 +37,9 @@ class Avatars
 
     public function response(string $file): Response
     {
-        abort_unless(Storage::disk('local')->exists("avatars/$file"), 404);
+        abort_unless(Storage::disk(config('filesystems.uploads'))->exists("avatars/$file"), 404);
 
-        return Storage::disk('local')->response("avatars/$file", null, [
+        return Storage::disk(config('filesystems.uploads'))->response("avatars/$file", null, [
             'Content-Type' => 'image/jpeg',
             'Cache-Control' => 'public, max-age=31536000, immutable',
         ]);
@@ -48,7 +48,7 @@ class Avatars
     private function deleteFile(User $user): void
     {
         if ($user->avatar_url && str_starts_with($user->avatar_url, self::PREFIX)) {
-            Storage::disk('local')->delete('avatars/'.basename($user->avatar_url));
+            Storage::disk(config('filesystems.uploads'))->delete('avatars/'.basename($user->avatar_url));
         }
     }
 

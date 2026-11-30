@@ -22,9 +22,11 @@ class UserResource extends JsonResource
             'birthday' => $this->birthday?->toDateString(),
             'has_password' => $this->password !== null,
             'onboarded' => $this->isOnboarded(),
-            // Linked with at least one other person (a partner or a group).
+            // Linked with a partner.
             'has_partner' => (bool) $this->couple()?->isLinked(),
+            // Who the user usually plans for (the default audience of new plans).
             'mode' => $this->mode(),
+            'circles_count' => $this->circles()->count(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

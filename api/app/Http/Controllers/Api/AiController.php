@@ -11,6 +11,7 @@ use App\Http\Resources\PlanResource;
 use App\Models\DatePlan;
 use App\Models\PlanStop;
 use App\Models\User;
+use App\Services\Plans\PlanAudience;
 use App\Services\Plans\PlanBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ class AiController extends Controller
     }
 
     /** Fills (or refills) a plan with AI-chosen stops around an area. */
-    public function generate(Request $request, int $id, PlanGenerator $generator): JsonResponse
+    public function generate(Request $request, int $id, PlanGenerator $generator, PlanAudience $audience): JsonResponse
     {
         $plan = $this->plan($request->user(), $id);
         $options = $request->validate([
@@ -44,9 +45,27 @@ class AiController extends Controller
             'stops' => ['nullable', 'integer', 'between:2,5'],
             'vibe' => ['nullable', 'integer', 'between:1,5'],
             'setting' => ['nullable', Rule::in(['indoor', 'outdoor', 'any'])],
+            // Who it's for can be picked right here: solo, couple or one of the user's circles.
+            ...PlanAudience::rules(),
+            'party_size' => ['sometimes', 'integer', 'between:1,'.DatePlan::MAX_PARTY],
         ], ['lat.between' => 'Pick an area in the Philippines.', 'lng.between' => 'Pick an area in the Philippines.']);
 
+        $before = $plan->memberIds();
+        $changes = $audience->resolve($request->user(), $options, $plan);
+        if (isset($options['party_size'])) {
+            $changes['party_size'] = $options['party_size'];
+        }
+        if ($changes) {
+            $plan->update($changes);
+            $plan->unsetRelation('group');
+        }
+
         $meta = $generator->generate($plan, $request->user(), $options);
+
+        // People who lost the plan to the new audience hear about it too.
+        if ($gone = array_diff($before, $plan->memberIds())) {
+            $this->broadcast->changed($plan->fresh(), $request->user(), 'updated', array_values($gone));
+        }
 
         return $this->respond($request->user(), $plan, $meta);
     }

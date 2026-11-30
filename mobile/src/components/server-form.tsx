@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { Body, Button, ErrorText, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { DEFAULT_API_URL, getApiUrl, normalizeServerUrl, saveServerUrl, testServer } from '@/lib/server';
+import { DEFAULT_API_URL, getApiUrl, isLocalHost, normalizeServerUrl, saveServerUrl, testServer } from '@/lib/server';
 
 /** Enter / test / save the server address. Used by the server screen and the "can't reach" screen. */
 export function ServerForm({ onSaved }: { onSaved: () => void }) {
@@ -19,7 +19,16 @@ export function ServerForm({ onSaved }: { onSaved: () => void }) {
     setChecking(true);
     const ok = await testServer(url);
     setChecking(false);
-    if (!ok) return setError(`No DateMate server answered at ${url}. Is it running and is the address right?`);
+    if (!ok) {
+      const host = new URL(url).hostname;
+      // On a phone, "localhost" is the phone itself, not the PC running the server.
+      const phoneLocal = Platform.OS !== 'web' && (host === 'localhost' || host.startsWith('127.'));
+      return setError(
+        phoneLocal
+          ? `On a phone, "${host}" means the phone itself. Use your PC's Wi-Fi address instead, like http://192.168.1.20:8000.`
+          : `No DateMate server answered at ${url}. Is it running and is the address right?${isLocalHost(host) ? ' For your own PC, the API runs on port 8000.' : ''}`,
+      );
+    }
 
     await saveServerUrl(url);
     onSaved();
@@ -34,11 +43,11 @@ export function ServerForm({ onSaved }: { onSaved: () => void }) {
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
-        placeholder="https://something.trycloudflare.com"
+        placeholder="localhost:8000 or https://something.trycloudflare.com"
       />
       <ErrorText>{error}</ErrorText>
       {checking ? <ActivityIndicator /> : <Button title="Check & save" onPress={() => save(value)} />}
-      {getApiUrl() !== DEFAULT_API_URL ? (
+      {getApiUrl() !== DEFAULT_API_URL || value.trim() !== DEFAULT_API_URL ? (
         <Button title={`Use the built-in address (${DEFAULT_API_URL})`} variant="link" onPress={() => save(null)} />
       ) : null}
       <Body muted>Ask whoever runs the server for its current address. Your account and plans stay the same.</Body>

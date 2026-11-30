@@ -22,17 +22,38 @@ export async function loadServerUrl() {
   setApiUrl(await store.get().catch(() => null));
 }
 
-/** "datemate.trycloudflare.com" → "https://datemate.trycloudflare.com" */
+/** A computer on this machine or the local network, which serves plain http in development. */
+export function isLocalHost(hostname: string): boolean {
+  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return (
+    h === 'localhost' || h === '::1' || h.endsWith('.local') || h.endsWith('.localhost') ||
+    /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  );
+}
+
+/**
+ * "datemate.trycloudflare.com" → "https://datemate.trycloudflare.com"; "localhost" or
+ * "192.168.1.20" → "http://…:8000", the dev API's port, since local servers don't use https.
+ */
 export function normalizeServerUrl(input: string): string | null {
   let value = input.trim();
   if (!value) return null;
-  if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+  const typedScheme = /^https?:\/\//i.test(value);
+  if (!typedScheme) value = `http://${value}`;
   try {
     const url = new URL(value);
-    return `${url.protocol}//${url.host}`;
+    const local = isLocalHost(url.hostname);
+    const protocol = typedScheme ? url.protocol : local ? 'http:' : 'https:';
+    const port = url.port ? `:${url.port}` : local && !typedScheme ? ':8000' : '';
+    return `${protocol}//${url.hostname}${port}`;
   } catch {
     return null;
   }
+}
+
+/** True when a saved address isn't the built-in one. */
+export function usingCustomServer(): boolean {
+  return getApiUrl() !== DEFAULT_API_URL;
 }
 
 /** Checks that a DateMate API answers at this address. */

@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api';
 import { useAcceptInvite, useInvitePreview } from '@/lib/queries';
 import { pendingInvite } from '@/stores/auth';
 
-/** Confirm joining a partner or a group, from a typed code or an invite link. */
+/** Confirm joining a partner or a circle, from a typed code or an invite link. */
 export default function Join() {
   const { invite } = useLocalSearchParams<{ invite: string }>();
   const preview = useInvitePreview(invite);
@@ -22,7 +22,7 @@ export default function Join() {
 
   return (
     <Screen top>
-      <BackHeader title={preview.data?.kind === 'group' ? 'Join a group' : 'Join your partner'} onBack={done} />
+      <BackHeader title={preview.data?.kind === 'group' ? 'Join a circle' : 'Join your partner'} onBack={done} />
       {preview.isLoading ? (
         <ActivityIndicator />
       ) : preview.error || !preview.data ? (
@@ -31,7 +31,12 @@ export default function Join() {
           message={preview.error instanceof ApiError ? preview.error.message : 'This invite is not valid.'}
           onRetry={() => preview.refetch()}
         />
-          <Body muted>Ask them to send a new code from the “Who you plan with” screen.</Body>
+          <Body muted>Ask them to send a new code from their People tab.</Body>
+          <Button title="Back" variant="secondary" onPress={done} />
+        </Card>
+      ) : preview.data.already_member && preview.data.kind === 'group' ? (
+        <Card>
+          <Body>{`You're already in ${preview.data.name ?? 'this circle'}.`}</Body>
           <Button title="Back" variant="secondary" onPress={done} />
         </Card>
       ) : preview.data.is_own ? (
@@ -43,8 +48,8 @@ export default function Join() {
         <>
           {preview.data.kind === 'group' ? (
             <Title
-              subtitle={`${preview.data.member_count} ${preview.data.member_count === 1 ? 'person is' : 'people are'} in it so far. You'll share plans, a checklist, saved spots and suggestions made for the group.`}>
-              {preview.data.inviter.name} invited you to their group
+              subtitle={`${preview.data.member_count} ${preview.data.member_count === 1 ? 'person is' : 'people are'} in it so far. You'll see the plans made for this circle. Your other circles, your partner and your solo plans stay as they are.`}>
+              {`${preview.data.inviter.name} invited you to ${preview.data.emoji ?? '👥'} ${preview.data.name ?? 'their circle'}`}
             </Title>
           ) : (
             <Title subtitle="You'll share date plans, a checklist and recommendations made for both of you.">
@@ -53,9 +58,16 @@ export default function Join() {
           )}
           <ErrorText>{accept.error instanceof ApiError ? accept.error.message : undefined}</ErrorText>
           <Button
-            title={`Join ${preview.data.inviter.name}`}
+            title={preview.data.kind === 'group' ? `Join ${preview.data.name ?? 'the circle'}` : `Join ${preview.data.inviter.name}`}
             loading={accept.isPending}
-            onPress={() => invite && accept.mutate(invite, { onSuccess: done })}
+            onPress={() =>
+              invite &&
+              accept.mutate(invite, {
+                // A new circle opens on its own page; a partner goes back Home.
+                onSuccess: (r) =>
+                  r.kind === 'group' ? router.replace({ pathname: '/circle/[id]', params: { id: String(r.circle.id) } }) : done(),
+              })
+            }
           />
           <Button title="Not now" variant="link" onPress={done} />
         </>

@@ -15,6 +15,10 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    // Where profile pictures and place photos are kept. Free hosts wipe their disk on restart,
+    // so there it is "s3" (any S3-compatible storage; see DEPLOY-FREE.md).
+    'uploads' => env('UPLOADS_DISK', 'local'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
@@ -56,7 +60,9 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
-            'throw' => false,
+            // Uploads go here on free hosting: a wrong key or bucket must fail loudly, not
+            // leave users with pictures that were never saved.
+            'throw' => true,
             'report' => false,
         ],
 

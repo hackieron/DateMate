@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+/** The user's partner link. Circles (groups) are in CircleController; invites work for both. */
 class CoupleController extends Controller
 {
     public function __construct(private readonly CoupleService $couples) {}
@@ -27,7 +28,7 @@ class CoupleController extends Controller
 
     public function update(Request $request): JsonResponse
     {
-        $couple = $request->user()->couple() ?? throw new CoupleException('You are not in a couple or group yet.', 404);
+        $couple = $request->user()->couple() ?? throw new CoupleException('You are not linked with a partner yet.', 404);
 
         $couple->update($request->validate([
             'name' => ['nullable', 'string', 'max:60'],
@@ -42,44 +43,48 @@ class CoupleController extends Controller
         return new InviteResource($this->couples->createInvite($request->user()));
     }
 
-    /** Shows who sent an invite before the user accepts it. */
+    /** Shows who sent an invite, and whether it's for a partner or a circle, before accepting. */
     public function preview(Request $request, string $tokenOrCode): JsonResponse
     {
         $invite = $this->couples->findOpen($tokenOrCode)
             ?? throw new CoupleException('This invite is wrong, expired or already used.', 404);
+        $couple = $invite->couple;
 
         return response()->json([
             'inviter' => ['name' => $invite->inviter->name, 'avatar_url' => $invite->inviter->avatar_url],
             'is_own' => $invite->inviter_id === $request->user()->id,
-            'kind' => $invite->couple->kind,
-            'member_count' => $invite->couple->memberCount(),
+            'kind' => $couple->kind,
+            'name' => $couple->isGroup() ? $couple->name : null,
+            'emoji' => $couple->isGroup() ? $couple->emoji : null,
+            'member_count' => $couple->memberCount(),
+            'already_member' => $couple->hasMember($request->user()),
             'expires_at' => $invite->expires_at->toIso8601String(),
         ]);
     }
 
+    /** Joins a partner or a circle. Returns {kind, couple} or {kind, circle}. */
     public function accept(Request $request): JsonResponse
     {
         $data = $request->validate(['invite' => ['required', 'string', 'max:64']]);
 
-        $couple = $this->couples->accept($request->user(), trim($data['invite']));
+        $couple = $this->couples->accept($request->user(), trim($data['invite']))->fresh();
 
-        return response()->json(['couple' => new CoupleResource($couple->fresh())]);
+        return response()->json([
+            'kind' => $couple->kind,
+            $couple->isGroup() ? 'circle' : 'couple' => new CoupleResource($couple),
+        ]);
     }
 
-    /** Solo, couple or group. Returns the fresh user and couple. */
+    /** Who the user usually plans for: the default audience for new plans. */
     public function mode(Request $request): JsonResponse
     {
         $data = $request->validate(['mode' => ['required', Rule::in(UserPreference::PARTIES)]]);
         $user = $request->user();
 
-        $this->couples->setMode($user, $data['mode']);
+        $user->preferences()->update(['party' => $data['mode']]);
         $user->unsetRelation('preferences');
-        $couple = $user->couple();
 
-        return response()->json([
-            'user' => new UserResource($user),
-            'couple' => $couple ? new CoupleResource($couple) : null,
-        ]);
+        return response()->json(['user' => new UserResource($user)]);
     }
 
     public function leave(Request $request): JsonResponse

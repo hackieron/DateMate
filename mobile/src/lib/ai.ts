@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
-import type { Plan } from '@/lib/plans';
+import { planScope, putPlan, type PartyType, type Plan } from '@/lib/plans';
 import { queryClient } from '@/lib/query-client';
 
 export type AiResult = { plan: Plan; planner: 'gemini' | 'groq' | 'rules'; note: string | null };
@@ -15,6 +15,10 @@ export type GenerateOptions = {
   vibe: number;
   setting?: 'indoor' | 'outdoor';
   radius_km?: number;
+  /** Who it's for, picked in the planner. Only the plan's creator can change it. */
+  party_type?: PartyType;
+  group_id?: number | null;
+  party_size?: number;
 };
 
 /** Popular date areas, so planning works without location permission. */
@@ -36,21 +40,23 @@ export function useAiUsage() {
   });
 }
 
-function onAiResult(result: AiResult) {
-  queryClient.setQueryData(['plan', result.plan.id], result.plan);
+async function onAiResult(result: AiResult) {
+  await putPlan(result.plan);
   queryClient.invalidateQueries({ queryKey: ['plans'] });
   queryClient.invalidateQueries({ queryKey: ['ai-usage'] });
 }
 
 export function useGeneratePlan(planId: number) {
   return useMutation({
+    scope: planScope(planId),
     mutationFn: (options: GenerateOptions) => api<AiResult>(`/plans/${planId}/generate`, { body: options }),
     onSuccess: onAiResult,
   });
 }
 
-export function useTweakStop() {
+export function useTweakStop(planId: number) {
   return useMutation({
+    scope: planScope(planId),
     mutationFn: ({ stopId, action }: { stopId: number; action: TweakAction }) =>
       api<AiResult>(`/stops/${stopId}/tweak`, { body: { action } }),
     onSuccess: onAiResult,

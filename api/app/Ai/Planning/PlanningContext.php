@@ -34,8 +34,14 @@ final class PlanningContext
 
     public static function for(DatePlan $plan, User $user, array $options): self
     {
+        // Whoever the plan is for: just the asker, them and their partner, or the circle's members.
+        $others = match ($plan->party_type) {
+            'solo' => [],
+            'group' => $plan->group?->members()->whereKeyNot($user->id)->orderByPivot('joined_at')->orderBy('users.id')->get()->all() ?? [],
+            default => array_filter([$user->partner()]),
+        };
         $people = [];
-        foreach ([$user, ...$user->companions()] as $i => $person) {
+        foreach ([$user, ...$others] as $i => $person) {
             $people[chr(ord('A') + $i)] = $person;
         }
 
@@ -57,7 +63,7 @@ final class PlanningContext
             interests: $interests,
             names: array_map(fn (User $u) => strtok($u->name, ' '), $people),
             diet: $diet,
-            mode: $user->mode(),
+            mode: $plan->party_type ?? 'couple',
         );
     }
 

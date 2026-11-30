@@ -4,7 +4,7 @@ Free, no router or firewall changes, and nothing to sign up for on the server si
 - **The app only works while your PC is on** and `start-server.ps1` is running.
 - **The public address changes every time you restart it.** The app has a **Server** setting for exactly this, so you don't rebuild the APK.
 
-For a permanent server, see DEPLOY.md.
+For a permanent server that runs with your PC off, see DEPLOY-FREE.md (no card needed) or DEPLOY.md (Oracle Cloud).
 
 ---
 

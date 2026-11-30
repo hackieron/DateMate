@@ -5,7 +5,7 @@ description: DateMate's visual design rules for the Expo / React Native app. Use
 
 # DateMate design
 
-A planning tool for one person, a couple or a group (up to 10). Copy follows `user.mode`: "date" and "you both" only for couples, neutral words ("plan", "outing", "everyone") for solo and groups, and totals say who they cover (`partyLabel()`). It should feel calm, specific and useful, with the places and the schedule as the focus, not decoration. The whole app uses a frosted glass (glassmorphism) look, at the user's request.
+A planning tool for one person, a partner, or circles (named groups of up to 10, like Life360 circles; a person can be in many). Each plan says who it's for. Copy follows the plan's audience (or `user.mode` where there is no plan): "date" and "you both" only for couples, neutral words ("plan", "outing", "everyone") for solo and circles, and totals say who they cover (`partyLabel()`). A circle's emoji is its own data, like a category's. It should feel calm, specific and useful, with the places and the schedule as the focus, not decoration. The whole app uses a frosted glass (glassmorphism) look, at the user's request.
 
 ## Source of truth
 
@@ -95,12 +95,16 @@ Use `Segmented` (`components/ui.tsx`) for view tabs and for short pick-one setti
 ## Home and plans calendar
 
 Home follows the user's mockup (`components/plan-calendar.tsx`, `components/plan-card.tsx`).
-The bottom navigation is the floating bar in `components/floating-tab-bar.tsx` (from the user's mockups): Home, Explore, a raised "New plan" button, Saved, Settings. The open tab has an underline as well as color. Keep tab screens clear of it with `Screen` or `useTabBarSpace()`, and don't add another floating add button.
+The bottom navigation is the floating bar in `components/floating-tab-bar.tsx` (from the user's mockups): Home, Explore, a raised "New plan" button, Saved, People. Settings opens from the avatar on Home. The open tab has an underline as well as color. Keep tab screens clear of it with `Screen` or `useTabBarSpace()`, and don't add another floating add button.
 
 - Marks use shape as well as color: planned is a solid dot, done a check, past an empty ring. Keep the legend, and use `planKind()` from `lib/plans.ts` so lists and calendar agree.
 - The picked day is a filled `primary` circle. Today has an outline.
 - Plan pictures come only from the plan's spots through `PlacePhoto`, with the type's icon when there's no photo. Never use stock pictures.
 - Never load every plan. Ask for the range on screen with `usePlansInRange` (a year at most), or the short `usePlans` preview.
+
+## People map
+
+The People tab leads with a mind map (`components/people-map.tsx`, from the user's reference): one node in the middle, solid round nodes around it, one `primary` accent (no color per branch). The usual audience has a star badge and a solid line, so it doesn't rely on color. Empty spots (invite, add) have dashed rings. Node fills are `surfaceSolid`, so lines stop at the edge. At most 8 nodes, with the rest folded into "+N", and everything on the map is also reachable from the list or the circle page. Nodes spread from the middle on change, except with reduced motion.
 
 ## Color
 

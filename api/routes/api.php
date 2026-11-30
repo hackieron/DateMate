@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AiController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CircleController;
 use App\Http\Controllers\Api\CoupleController;
 use App\Http\Controllers\Api\PlaceController;
 use App\Http\Controllers\Api\PlacePhotoController;
@@ -53,6 +54,16 @@ Route::middleware(['auth:sanctum', 'verified.email'])->group(function () {
     Route::delete('couple', [CoupleController::class, 'leave']);
     Route::put('me/mode', [CoupleController::class, 'mode']);
     Route::post('couple/invites', [CoupleController::class, 'invite'])->middleware('throttle:10,1');
+
+    // Circles: named groups. A user can be in many.
+    Route::get('circles', [CircleController::class, 'index']);
+    Route::post('circles', [CircleController::class, 'store'])->middleware('throttle:10,1');
+    Route::get('circles/{id}', [CircleController::class, 'show'])->whereNumber('id');
+    Route::patch('circles/{id}', [CircleController::class, 'update'])->whereNumber('id');
+    Route::post('circles/{id}/invites', [CircleController::class, 'invite'])->whereNumber('id')->middleware('throttle:10,1');
+    Route::delete('circles/{id}/members/me', [CircleController::class, 'leave'])->whereNumber('id');
+    Route::delete('circles/{id}/members/{userId}', [CircleController::class, 'removeMember'])->whereNumber(['id', 'userId']);
+
     Route::get('places', [PlaceController::class, 'index']);
     Route::get('places/map', [PlaceController::class, 'map']);
     Route::get('places/categories', [PlaceController::class, 'categories']);

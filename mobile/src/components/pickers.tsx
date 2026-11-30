@@ -1,11 +1,11 @@
 import { SymbolView } from 'expo-symbols';
-import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { Chip } from '@/components/ui';
+import { Chip, ErrorText } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { addMinutes, formatTime, localIsoDate } from '@/lib/plans';
+import { addMinutes, formatTime, localIsoDate, parseTime } from '@/lib/plans';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
@@ -142,27 +142,112 @@ export function DatePicker({ value, onChange }: { value: string; onChange: (iso:
   );
 }
 
-/** − 6:30 PM + in 15-minute steps. */
-export function TimeStepper({ value, onChange, step = 15 }: { value: string; onChange: (hhmm: string) => void; step?: number }) {
+/**
+ * − 6:30 PM + in 15-minute steps. The time in the middle can also be typed; it's taken when the field
+ * is left, on Enter, or when the stepper closes.
+ */
+export function TimeStepper({
+  value,
+  onChange,
+  step = 15,
+  label = 'Start time',
+  live,
+}: {
+  value: string;
+  onChange: (hhmm: string) => void;
+  step?: number;
+  /** What the time is, for screen readers. */
+  label?: string;
+  /** Takes each readable time while it's typed. Only for forms that save nothing yet. */
+  live?: boolean;
+}) {
   const c = useTheme();
-  const button = (label: string, delta: number) => (
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  /**
+   * What's in the field while it's being typed in; null shows the value. It starts empty, with the
+   * time as a placeholder: selecting the old text instead doesn't survive a second click on web.
+   */
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string>();
+  const typed = useRef<string | null>(null);
+  /** The time when the field was entered: it decides AM or PM when neither is typed. */
+  const before = useRef(value);
+
+  const stopTyping = () => {
+    typed.current = null;
+    setText(null);
+  };
+  const commit = () => {
+    const entry = typed.current;
+    stopTyping();
+    // Nothing typed, or typed and erased: keep the time.
+    if (!entry?.trim()) return;
+    const time = parseTime(entry, before.current);
+    setError(time ? undefined : 'Type a time like 7:30 PM or 19:30.');
+    if (time && time !== value) onChange(time);
+  };
+  // Closing a panel on a phone removes the field without leaving it first.
+  const commitLatest = useRef(commit);
+  useEffect(() => {
+    commitLatest.current = commit;
+  });
+  useEffect(() => () => commitLatest.current(), []);
+
+  const button = (symbol: string, delta: number) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={delta < 0 ? `${step} minutes earlier` : `${step} minutes later`}
-      onPress={() => onChange(addMinutes(value, delta))}
+      onPress={() => {
+        // Steps from what's typed, if it hasn't been taken yet.
+        const from = (typed.current !== null && parseTime(typed.current, before.current)) || value;
+        stopTyping();
+        setError(undefined);
+        input.current?.blur();
+        onChange(addMinutes(from, delta));
+      }}
       style={({ pressed }) => ({
         width: 44, height: 44, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
         backgroundColor: c.backgroundElement, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1,
       })}>
-      <Text style={{ color: c.text, fontSize: 22, fontWeight: '700' }}>{label}</Text>
+      <Text style={{ color: c.text, fontSize: 22, fontWeight: '700' }}>{symbol}</Text>
     </Pressable>
   );
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
       {button('−', -step)}
-      <Text style={{ color: c.text, fontSize: 22, fontWeight: '800', minWidth: 110, textAlign: 'center' }}>{formatTime(value)}</Text>
+      <TextInput
+        ref={input}
+        value={text ?? formatTime(value)}
+        placeholder={formatTime(value)}
+        placeholderTextColor={c.textSecondary}
+        onChangeText={(next) => {
+          typed.current = next;
+          setText(next);
+          const time = live ? parseTime(next, before.current) : null;
+          if (time) onChange(time);
+        }}
+        onFocus={() => {
+          before.current = value;
+          setText('');
+          setError(undefined);
+        }}
+        onBlur={commit}
+        onSubmitEditing={commit}
+        accessibilityLabel={label}
+        accessibilityHint="Type a time like 7:30 PM, or use the buttons"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="done"
+        maxLength={10}
+        style={{
+          width: 132, minHeight: 44, padding: 0, textAlign: 'center', color: c.text, fontSize: 20, fontWeight: '800',
+          borderRadius: Radius.md, borderWidth: 1, borderColor: error ? c.danger : c.border,
+          backgroundColor: c.backgroundElement,
+        }}
+      />
       {button('+', step)}
+      <ErrorText>{error}</ErrorText>
     </View>
   );
 }

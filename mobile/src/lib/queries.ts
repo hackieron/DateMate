@@ -28,15 +28,21 @@ export type CoupleMember = {
   name: string;
   avatar_url: string | null;
   is_me: boolean;
+  joined_at: string | null;
   interests: (Omit<Interest, 'id'> & { weight: number })[];
 };
-/** A couple (2 people) or a group (up to `max_members`). */
+/** A couple (2 people) or a circle (`kind: 'group'`, up to `max_members`). */
 export type Couple = {
   id: number;
   name: string | null;
+  /** A circle's icon. */
+  emoji: string | null;
   anniversary: string | null;
   kind: 'couple' | 'group';
   max_members: number;
+  /** Who runs a circle (can remove people). */
+  owner_id: number;
+  is_owner: boolean;
   /** At least two people are in it. */
   linked: boolean;
   /** No room for anyone else. */
@@ -46,18 +52,28 @@ export type Couple = {
   shared_interests: (Omit<Interest, 'id'> & { count: number })[];
   invite: Invite | null;
 };
+/** A named group. A user can be in many. */
+export type Circle = Couple & { kind: 'group'; upcoming_plans?: number };
+export type CirclePlan = { id: number; title: string; date: string; start_time: string; party_size: number; created_by: string };
+
 export type InvitePreview = {
   inviter: { name: string; avatar_url: string | null };
   is_own: boolean;
   expires_at: string;
   kind: 'couple' | 'group';
+  /** A circle's name and icon. */
+  name: string | null;
+  emoji: string | null;
   member_count: number;
+  already_member: boolean;
 };
 
 const keys = {
   interests: ['interests'] as const,
   profile: ['profile'] as const,
   couple: ['couple'] as const,
+  circles: ['circles'] as const,
+  circle: (id: number) => ['circles', id] as const,
 };
 
 /** Keeps the signed-in user (onboarded / has_partner flags drive navigation) in sync. */
@@ -98,15 +114,80 @@ export function useSavePreferences() {
   });
 }
 
-/** Polls while an invite is open, so people see others join. */
+/** The partner link. Polls while an invite is open, so the inviter sees their partner join. */
 export function useCouple() {
   return useQuery({
     queryKey: keys.couple,
     queryFn: () => api<{ couple: Couple | null }>('/couple').then((r) => r.couple),
-    // Fast while waiting for the first person, slower while a group's invite stays open.
-    refetchInterval: (q) => (q.state.data?.invite ? (q.state.data.linked ? 15000 : 4000) : false),
-    // Keep checking even if the tab/app isn't in front while waiting for people to join.
+    refetchInterval: (q) => (q.state.data?.invite ? 4000 : false),
+    // Keep checking even if the tab/app isn't in front while waiting for a partner.
     refetchIntervalInBackground: true,
+  });
+}
+
+/** Every circle the user is in, newest joined first. */
+export function useCircles() {
+  return useQuery({
+    queryKey: keys.circles,
+    queryFn: () => api<{ circles: Circle[]; max_circles: number }>('/circles'),
+  });
+}
+
+/** One circle and its upcoming plans. Checks for new members now and then. */
+export function useCircle(id: number) {
+  return useQuery({
+    queryKey: keys.circle(id),
+    queryFn: () => api<{ circle: Circle; plans: CirclePlan[] }>(`/circles/${id}`),
+    enabled: Number.isFinite(id),
+    refetchInterval: 15000,
+  });
+}
+
+function onCircleChanged(circle?: Circle) {
+  if (circle) queryClient.setQueryData(keys.circle(circle.id), (old: { plans: CirclePlan[] } | undefined) => ({ plans: [], ...old, circle }));
+  queryClient.invalidateQueries({ queryKey: keys.circles });
+  void refreshMe();
+}
+
+export function useCreateCircle() {
+  return useMutation({
+    mutationFn: (body: { name: string; emoji: string | null }) => api<{ circle: Circle }>('/circles', { body }),
+    onSuccess: ({ circle }) => onCircleChanged(circle),
+  });
+}
+
+export function useUpdateCircle(id: number) {
+  return useMutation({
+    mutationFn: (body: { name?: string; emoji?: string | null }) => api<{ circle: Circle }>(`/circles/${id}`, { method: 'PATCH', body }),
+    onSuccess: ({ circle }) => onCircleChanged(circle),
+  });
+}
+
+/** A new code for a circle; the old one stops working. */
+export function useCircleInvite(id: number) {
+  return useMutation({
+    mutationFn: () => api<Invite>(`/circles/${id}/invites`, { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.circle(id) }),
+  });
+}
+
+export function useLeaveCircle(id: number) {
+  return useMutation({
+    mutationFn: () => api(`/circles/${id}/members/me`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: keys.circle(id) });
+      // Its plans leave the lists too.
+      queryClient.invalidateQueries({ queryKey: ['plans'] });
+      onCircleChanged();
+    },
+  });
+}
+
+/** The circle's owner removes someone. */
+export function useRemoveFromCircle(id: number) {
+  return useMutation({
+    mutationFn: (userId: number) => api<{ circle: Circle }>(`/circles/${id}/members/${userId}`, { method: 'DELETE' }),
+    onSuccess: ({ circle }) => onCircleChanged(circle),
   });
 }
 
@@ -130,22 +211,25 @@ export function useInvitePreview(invite: string | undefined) {
   });
 }
 
+/** Joins a partner or a circle, whichever the code belongs to. */
 export function useAcceptInvite() {
   return useMutation({
-    mutationFn: (invite: string) => api<{ couple: Couple }>('/invites/accept', { body: { invite } }),
-    onSuccess: async ({ couple }) => {
-      queryClient.setQueryData(keys.couple, couple);
+    mutationFn: (invite: string) =>
+      api<{ kind: 'couple'; couple: Couple } | { kind: 'group'; circle: Circle }>('/invites/accept', { body: { invite } }),
+    onSuccess: async (result) => {
+      if (result.kind === 'couple') queryClient.setQueryData(keys.couple, result.couple);
+      else onCircleChanged(result.circle);
+      queryClient.invalidateQueries({ queryKey: ['plans'] });
       await refreshMe();
     },
   });
 }
 
-/** Switches between planning solo, as a couple or as a group. */
+/** Who the user usually plans for: the default for new plans. Each plan still picks its own. */
 export function useSetMode() {
   return useMutation({
-    mutationFn: (mode: Party) => api<{ user: User; couple: Couple | null }>('/me/mode', { method: 'PUT', body: { mode } }),
-    onSuccess: ({ user, couple }) => {
-      queryClient.setQueryData(keys.couple, couple);
+    mutationFn: (mode: Party) => api<{ user: User }>('/me/mode', { method: 'PUT', body: { mode } }),
+    onSuccess: ({ user }) => {
       queryClient.invalidateQueries({ queryKey: keys.profile });
       setUser(user);
     },

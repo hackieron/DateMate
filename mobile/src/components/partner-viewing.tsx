@@ -5,24 +5,26 @@ import { Avatar } from '@/components/avatar';
 import { GlassFill } from '@/components/glass';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useCouple } from '@/lib/queries';
+import { useCircles, useCouple } from '@/lib/queries';
 import type { Viewer } from '@/lib/realtime';
 
 /** How much room a screen should leave at its bottom for the badge. */
 export const PARTNER_VIEWING_SPACE = 64;
 
-/** Floats in the corner while your partner (or others in your group) have the same screen open. */
+/** Floats in the corner while your partner or people from the plan's circle have the same plan open. */
 export function PartnerViewing({ viewers }: { viewers: Viewer[] }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const members = useCouple().data?.members;
+  const partnerSide = useCouple().data?.members ?? [];
+  const circles = useCircles().data?.circles ?? [];
+  const members = [...partnerSide, ...circles.flatMap((c) => c.members)];
   const viewer = viewers[0];
   if (!viewer) return null;
   const more = viewers.length - 1;
   const who = more ? `${viewer.name} +${more}` : viewer.name;
 
-  // The live channel only sends a name, so the picture comes from the couple.
-  const picture = members?.find((m) => m.id === viewer.id)?.avatar_url;
+  // The live channel only sends a name, so the picture comes from the couple or a circle.
+  const picture = members.find((m) => m.id === viewer.id)?.avatar_url;
 
   return (
     <View

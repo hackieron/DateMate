@@ -72,13 +72,13 @@ class PlaceSearch
     }
 
     /**
-     * Interest slugs for "me" or "us" ("couple" is the older name for "us"): the ones at least two
-     * people in the couple or group share, or everyone's if nobody shares any.
+     * Interest slugs for "me" or "us" ("couple" is the older name for "us"): the ones you
+     * share with your partner, or both of yours if you share none. Without a partner, yours.
      */
     public function interestSlugs(User $user, string $who): array
     {
         $mine = $user->interests()->pluck('slug')->all();
-        $others = $who === 'me' ? collect() : $user->companions();
+        $others = $who === 'me' ? collect() : collect([$user->partner()])->filter();
         if ($others->isEmpty()) {
             return $mine;
         }

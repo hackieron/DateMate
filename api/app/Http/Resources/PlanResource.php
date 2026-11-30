@@ -39,6 +39,9 @@ class PlanResource extends JsonResource
             'start_time' => substr($this->start_time, 0, 5),
             'budget_total' => $this->budget_total,
             'party_size' => $this->partySize(),
+            // Who it's for (solo, couple or a circle). Only the creator can change it.
+            'party' => $this->audience(),
+            'can_change_party' => $this->created_by === $request->user()?->id,
             'transport' => $this->transport,
             'status' => $this->status,
             'notes' => $this->notes,

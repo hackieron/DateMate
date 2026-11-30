@@ -2,8 +2,9 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 
-import { api, ApiError, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
-import { loadServerUrl } from '@/lib/server';
+import { api, ApiError, DEFAULT_API_URL, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
+import { clearPlanEdits } from '@/lib/plan-edits';
+import { loadServerUrl, saveServerUrl, testServer, usingCustomServer } from '@/lib/server';
 import { queryClient } from '@/lib/query-client';
 
 /** Planning alone, as a couple, or as a group. */
@@ -18,10 +19,12 @@ export type User = {
   birthday: string | null;
   has_password: boolean;
   onboarded: boolean;
-  /** Linked with at least one other person (a partner, or others in a group). */
+  /** Linked with a partner. */
   has_partner: boolean;
-  /** Who the user plans for. */
+  /** Who the user usually plans for: the default audience of new plans. */
   mode: Party;
+  /** How many circles (groups) they're in. */
+  circles_count: number;
 };
 
 type AuthResponse = { token: string; user: User };
@@ -63,6 +66,7 @@ async function clearSession(set: (s: Partial<AuthState>) => void) {
   (await import('@/lib/realtime')).disconnectRealtime();
   setAuthToken(null);
   await storage.clear(TOKEN_KEY);
+  clearPlanEdits();
   queryClient.clear();
   set({ status: 'signedOut', user: null });
 }
@@ -85,12 +89,23 @@ export const useAuth = create<AuthState>((set) => {
       const token = await storage.get(TOKEN_KEY);
       if (!token) return set({ status: 'signedOut' });
       setAuthToken(token);
+      const me = async () => set({ status: 'signedIn', user: await api<User>('/auth/me') });
       try {
-        set({ status: 'signedIn', user: await api<User>('/auth/me') });
+        await me();
       } catch (e) {
-        // Server down or moved: keep the session and let the user fix the address.
-        if (e instanceof ApiError && e.status === 0) return set({ status: 'unreachable' });
-        await clearSession(set);
+        if (!(e instanceof ApiError && e.status === 0)) return clearSession(set);
+        // A saved address that stopped answering (like an expired tunnel): go back to the
+        // built-in one if that works.
+        if (usingCustomServer() && (await testServer(DEFAULT_API_URL))) {
+          await saveServerUrl(null);
+          try {
+            return await me();
+          } catch (again) {
+            if (!(again instanceof ApiError && again.status === 0)) return clearSession(set);
+          }
+        }
+        // Server down or moved: keep the session and let the user fix the address or sign out.
+        set({ status: 'unreachable' });
       }
     },
 
@@ -105,7 +120,8 @@ export const useAuth = create<AuthState>((set) => {
     },
 
     logout: async () => {
-      await api('/auth/logout', { method: 'POST' }).catch(() => {});
+      // The server may be unreachable (one reason to sign out), so don't wait long for it.
+      await Promise.race([api('/auth/logout', { method: 'POST' }).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
       await clearSession(set);
     },
   };

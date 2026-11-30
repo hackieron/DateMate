@@ -323,27 +323,31 @@ class AiPlanningTest extends TestCase
 
     // ---- Solo and groups ---------------------------------------------------------------------
 
-    /** Turns Ana and Ben into a group and adds Cara. */
-    private function makeGroup(): User
+    /** A circle with Ana, Ben and Cara. Returns Cara and the circle's id. */
+    private function makeGroup(): array
     {
         $couples = app(CoupleService::class);
-        $couples->setMode($this->ana, 'group');
+        $circle = $couples->createCircle($this->ana, 'Barkada', null);
         $cara = User::factory()->create(['name' => 'Cara Reyes', 'email' => 'cara@example.com']);
-        $couples->accept($cara, $couples->createInvite($this->ana)->code);
+        $code = $circle->invites()->open()->value('code');
+        $couples->accept($this->ben, $code);
+        $couples->accept($cara, $code);
         $this->likes($cara, ['coffee' => 1, 'desserts' => 2, 'parks' => 1]);
 
-        return $cara;
+        return [$cara, $circle->id];
     }
 
     public function test_group_prompt_uses_person_labels_party_size_and_stays_private(): void
     {
-        $cara = $this->makeGroup();
+        [$cara, $circleId] = $this->makeGroup();
         config(['ai.gemini.key' => 'test-key']);
         Http::fake(['gemini.test/*' => $this->geminiPicks(3, 'Person A, Person B and Person C will love this.')]);
 
-        $planId = $this->plan(['party_size' => 5, 'budget_total' => 5000]);
-        $this->generate($planId)->assertOk()
+        // A couple plan, switched to the circle right in the planner.
+        $planId = $this->plan(['budget_total' => 5000]);
+        $this->generate($planId, ['party_type' => 'group', 'group_id' => $circleId, 'party_size' => 5])->assertOk()
             ->assertJsonPath('planner', 'gemini')
+            ->assertJsonPath('plan.party.type', 'group')
             ->assertJsonPath('plan.party_size', 5)
             ->assertJsonPath('plan.stops.0.ai_reason', 'Ana, Ben and Cara will love this.');
 
@@ -360,15 +364,17 @@ class AiPlanningTest extends TestCase
                 && str_contains($prompt, 'interests are known for 3 of them')
                 && ! str_contains($prompt, 'Cara') && ! str_contains($prompt, 'cara@example.com');
         });
-        // Everyone in the group shares one daily AI allowance.
-        $this->actingAs($cara)->getJson('/api/ai/usage')->assertJsonPath('plans_left', config('ai.daily_limits.plan') - 1);
+        // The daily AI allowance is shared with a partner, not with a whole circle.
+        $this->actingAs($this->ben)->getJson('/api/ai/usage')->assertJsonPath('plans_left', config('ai.daily_limits.plan') - 1);
+        $this->actingAs($cara)->getJson('/api/ai/usage')->assertJsonPath('plans_left', config('ai.daily_limits.plan'));
+        $this->actingAs($cara)->getJson("/api/plans/$planId")->assertOk();
     }
 
     public function test_group_rule_based_plan_budgets_per_person_by_party_size(): void
     {
-        $this->makeGroup();
+        [, $circleId] = $this->makeGroup();
         // ₱3,000 for 6 is ₱500 each: the cinema (₱350–600) is still fine, Fancy Steak is not.
-        $response = $this->generate($this->plan(['party_size' => 6]))->assertOk()->assertJsonPath('planner', 'rules');
+        $response = $this->generate($this->plan(['party_type' => 'group', 'group_id' => $circleId, 'party_size' => 6]))->assertOk()->assertJsonPath('planner', 'rules');
 
         $names = array_column($response->json('plan.stops'), 'name');
         $this->assertNotContains('Fancy Steak', $names);

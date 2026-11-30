@@ -97,9 +97,9 @@ class PlaceController extends Controller
         $this->prepareResource($user, null, [$place->id]);
         $tz = config('places.timezone');
 
-        $companions = $user->companions();
+        $companions = collect([$user->partner()])->filter();
         $savedBy = DB::table('favorites')->where('place_id', $id)
-            ->whereIn('user_id', $user->circleIds())->pluck('user_id')->all();
+            ->whereIn('user_id', $user->coupleIds())->pluck('user_id')->all();
         $savedByOthers = $companions->filter(fn (User $u) => in_array($u->id, $savedBy, true))->pluck('name')->values();
 
         $interests = $this->classifier->interests($place->category, $place->cuisine);
@@ -162,7 +162,7 @@ class PlaceController extends Controller
     public function favorites(Request $request): JsonResponse
     {
         $user = $request->user();
-        $ids = $user->circleIds();
+        $ids = $user->coupleIds();
 
         $places = Place::query()->withCoordinates()
             ->join('favorites', 'favorites.place_id', '=', 'places.id')
@@ -214,7 +214,7 @@ class PlaceController extends Controller
     {
         PlaceResource::$photos = $this->photos->covers($user, $placeIds);
         PlaceResource::$now = $this->search->localTime($openAt);
-        PlaceResource::$favorites = DB::table('favorites')->whereIn('user_id', $user->circleIds())
+        PlaceResource::$favorites = DB::table('favorites')->whereIn('user_id', $user->coupleIds())
             ->pluck('place_id')->flip()->map(fn () => true)->all();
     }
 }

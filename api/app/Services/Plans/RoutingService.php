@@ -83,6 +83,10 @@ class RoutingService
     /** @return array{legs: list<array{duration: float, distance: float}>, geometry: array}|null */
     private function osrm(array $points): ?array
     {
+        // No routing server configured (free hosting): travel times are estimated.
+        if (! config('services.osrm.url')) {
+            return null;
+        }
         $coords = implode(';', array_map(fn ($p) => sprintf('%.5F,%.5F', $p['lng'], $p['lat']), $points));
 
         return Cache::remember("osrm:$coords", now()->addDay(), function () use ($coords) {

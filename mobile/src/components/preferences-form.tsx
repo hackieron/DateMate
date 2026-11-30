@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { Chip, ChipRow, SectionTitle, Segmented } from '@/components/ui';
+import { ChoiceTile, Chip, ChipRow, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import type { Diet, Preferences } from '@/lib/queries';
 
@@ -14,16 +14,15 @@ export const DEFAULT_PREFERENCES: Preferences = {
   party: 'couple',
 };
 
-export const PARTIES = [
-  { value: 'solo', label: 'Just me' },
-  { value: 'couple', label: 'Couple' },
-  { value: 'group', label: 'Group' },
+/** The usual choices. Planning alone is picked on a plan itself ("Who's going?"). */
+const PARTIES = [
+  { value: 'couple', label: 'My partner', icon: { ios: 'heart.fill', android: 'favorite', web: 'favorite' } },
+  { value: 'group', label: 'A circle', icon: { ios: 'person.3.fill', android: 'groups', web: 'groups' } },
 ] as const;
 
 const PARTY_HINT = {
-  solo: 'Plans for one. You can invite a partner or friends later.',
-  couple: 'You and a partner share plans, saved spots and suggestions.',
-  group: 'Up to 10 friends or family share plans, saved spots and suggestions.',
+  couple: 'New plans start as yours and your partner’s. You can link your partner after this.',
+  group: 'New plans start with one of your circles (groups of up to 10). You can make or join circles after this.',
 } as const;
 
 const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;
@@ -57,7 +56,7 @@ const DIETS: [Diet, string][] = [
   ['no_spicy', 'Not spicy'],
 ];
 
-/** `askParty` adds "Who are you planning for?" (onboarding only; later it's changed on the People screen). */
+/** `askParty` adds "Who do you usually plan for?" (onboarding only; later it's on the People tab). */
 export function PreferencesForm({
   value,
   onChange,
@@ -67,7 +66,7 @@ export function PreferencesForm({
   onChange: (next: Preferences) => void;
   askParty?: boolean;
 }) {
-  const party = value.party ?? 'couple';
+  const party = value.party === 'group' ? 'group' : 'couple';
   const set = <K extends keyof Preferences>(key: K, v: Preferences[K]) => onChange({ ...value, [key]: v });
   const toggleDiet = (d: Diet) =>
     set('diet', value.diet.includes(d) ? value.diet.filter((x) => x !== d) : [...value.diet, d]);
@@ -76,13 +75,24 @@ export function PreferencesForm({
     <View style={{ gap: Spacing.four }}>
       {askParty ? (
         <View style={{ gap: Spacing.two }}>
-          <SectionTitle hint={PARTY_HINT[party]}>Who are you planning for?</SectionTitle>
-          <Segmented options={[...PARTIES]} value={party} onChange={(v) => set('party', v)} />
+          <SectionTitle hint={PARTY_HINT[party]}>Who do you usually plan for?</SectionTitle>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Who do you usually plan for" style={{ flexDirection: 'row', gap: Spacing.two }}>
+            {PARTIES.map((p) => (
+              <ChoiceTile
+                key={p.value}
+                label={p.label}
+                icon={p.icon}
+                selected={party === p.value}
+                onPress={() => set('party', p.value)}
+                style={{ flex: 1 }}
+              />
+            ))}
+          </View>
         </View>
       ) : null}
 
       <View style={{ gap: Spacing.two }}>
-        <SectionTitle hint={askParty && party === 'solo' ? 'Just for you, food and activities included.' : 'For everyone going, food and activities included.'}>
+        <SectionTitle hint="For everyone going, food and activities included.">
           Usual budget per outing
         </SectionTitle>
         <ChipRow>
