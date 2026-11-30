@@ -53,6 +53,11 @@ return [
             'transport' => 'ses',
         ],
 
+        // Brevo over HTTPS, for hosts that block SMTP ports (Render free). Registered in AppServiceProvider.
+        'brevo' => [
+            'transport' => 'brevo',
+        ],
+
         'postmark' => [
             'transport' => 'postmark',
             // 'message_stream_id' => env('POSTMARK_MESSAGE_STREAM_ID'),

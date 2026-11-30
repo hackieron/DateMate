@@ -28,6 +28,10 @@ return [
         'key' => env('RESEND_KEY'),
     ],
 
+    'brevo' => [
+        'key' => env('BREVO_API_KEY'),
+    ],
+
     // Self-hosted OSRM (infra/osm/prepare-osrm.sh). When it's down, travel times are estimated.
     'osrm' => [
         'url' => env('OSRM_URL', 'http://127.0.0.1:5000'),

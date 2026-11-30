@@ -60,10 +60,10 @@ Create a project at https://supabase.com, then **Storage → New bucket** (priva
 
 ## 4. Email: Brevo
 
-Gmail doesn't work from Render's free tier, which blocks the email ports Gmail uses.
+Render's free tier blocks email (SMTP) ports, so the server sends through Brevo's web API instead.
 1. Sign up at https://www.brevo.com.
 2. **Senders, domains & dedicated IPs → Senders → Add a sender**: your email address. Click the link Brevo emails you.
-3. **SMTP & API → SMTP**: copy the **Login** and create an **SMTP key**.
+3. **SMTP & API → API Keys → Generate a new API key**. Copy it (it starts with `xkeysib-`).
 
 ## 5. Make the secret values
 
@@ -93,7 +93,7 @@ Write down `REVERB_APP_KEY`, because the app needs it (step 8).
    - `APP_URL`: `https://YOUR-SERVICE.onrender.com` (the address Render shows at the top; fix it after the first deploy if needed)
    - `DB_URL`: the Neon string
    - `AWS_ACCESS_KEY_ID` = keyID, `AWS_SECRET_ACCESS_KEY` = applicationKey, `AWS_BUCKET`, `AWS_DEFAULT_REGION` = `us-west-004`, `AWS_ENDPOINT` = `https://s3.us-west-004.backblazeb2.com`
-   - `MAIL_USERNAME` = Brevo login, `MAIL_PASSWORD` = SMTP key, `MAIL_FROM_ADDRESS` = the sender you verified
+   - `MAIL_MAILER` = `brevo`, `BREVO_API_KEY` = the API key, `MAIL_FROM_ADDRESS` = the sender you verified
    - Optional: `GEMINI_API_KEY`, `GROQ_API_KEY`, `GOOGLE_CLIENT_IDS`
 5. **Deploy Web Service**. The first build takes about 5–10 minutes. Each start runs the migrations by itself.
 6. Check it: open `https://YOUR-SERVICE.onrender.com/api/ping`. It should show `{"app":"datemate"}`.
@@ -124,7 +124,7 @@ Push to GitHub (`git push`). Render rebuilds and restarts by itself, running new
 | Deploy fails | Render → your service → **Logs**. A database error at "migrate" usually means `DB_URL` is wrong or is the pooled string |
 | 500 errors | **Logs** shows the error (`LOG_CHANNEL=stderr`). Don't turn on `APP_DEBUG` on a public server |
 | First request takes a minute | It was asleep. Check the cron-job.org job is on and succeeding |
-| No verification emails | `MAIL_FROM_ADDRESS` must be a verified Brevo sender. Look for "mail" in the Logs |
+| No verification emails | `MAIL_MAILER` must be `brevo` with `BREVO_API_KEY` set, and `MAIL_FROM_ADDRESS` a verified Brevo sender. Look for "Unable to send" in the Logs. A new Brevo account may need its sending activated (Brevo emails you about it) |
 | Pictures don't upload or show | Check the `AWS_*` values and that the key can write to that bucket |
 | No live updates | The app's `EXPO_PUBLIC_REVERB_KEY` must equal `REVERB_APP_KEY`. The app should be using the `https://` address |
 | Neon says compute limit reached | Something keeps the database awake all month. Make sure the keep-awake job pings `/api/ping`, not another page |
