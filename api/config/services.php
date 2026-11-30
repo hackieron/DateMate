@@ -32,6 +32,13 @@ return [
         'key' => env('BREVO_API_KEY'),
     ],
 
+    // Street routes with turn-by-turn steps (driving and walking). Free key, no card:
+    // https://openrouteservice.org/dev/#/signup. Without one, OSRM or estimates are used.
+    'openrouteservice' => [
+        'key' => env('ORS_API_KEY'),
+        'url' => env('ORS_URL', 'https://api.openrouteservice.org'),
+    ],
+
     // Self-hosted OSRM (infra/osm/prepare-osrm.sh). When it's down, travel times are estimated.
     'osrm' => [
         'url' => env('OSRM_URL', 'http://127.0.0.1:5000'),

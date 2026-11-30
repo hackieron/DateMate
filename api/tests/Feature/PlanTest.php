@@ -348,6 +348,83 @@ class PlanTest extends TestCase
         $this->assertSame(3000, $route['legs'][0]['meters']);
     }
 
+    /** An OpenRouteService answer for one leg, the way its /geojson endpoint sends it. */
+    private function orsLeg(float $seconds, float $meters, array $line): array
+    {
+        return ['features' => [[
+            'geometry' => ['type' => 'LineString', 'coordinates' => $line],
+            'properties' => [
+                'summary' => ['duration' => $seconds, 'distance' => $meters],
+                'segments' => [[
+                    'duration' => $seconds,
+                    'distance' => $meters,
+                    'steps' => [
+                        ['type' => 11, 'instruction' => 'Head north on Ayala Avenue', 'distance' => 400.4],
+                        ['type' => 1, 'instruction' => 'Turn right onto Paseo de Roxas', 'distance' => 260],
+                        ['type' => 10, 'instruction' => 'Arrive at your destination', 'distance' => 0],
+                    ],
+                ]],
+            ],
+        ]]];
+    }
+
+    public function test_routing_follows_streets_with_openrouteservice(): void
+    {
+        config(['services.openrouteservice.key' => 'k', 'services.openrouteservice.url' => 'https://ors.test']);
+        Http::fake([
+            'ors.test/v2/directions/driving-car/*' => Http::response($this->orsLeg(600, 3200, [[121.05, 14.55], [121.055, 14.553], [121.06, 14.56]])),
+            'ors.test/v2/directions/foot-walking/*' => Http::response($this->orsLeg(300, 350, [[121.06, 14.56], [121.061, 14.5615], [121.062, 14.562]])),
+        ]);
+
+        // A long ride, then a short hop that commuters walk.
+        $route = app(RoutingService::class)->route([
+            ['lat' => 14.55, 'lng' => 121.05], ['lat' => 14.56, 'lng' => 121.06], ['lat' => 14.562, 'lng' => 121.062],
+        ], 'commute');
+
+        $this->assertSame('ors', $route['source']);
+        [$ride, $walk] = $route['legs'];
+        $this->assertSame(['drive', 29, 3200, 0, 2], [$ride['mode'], $ride['minutes'], $ride['meters'], $ride['start'], $ride['end']]); // 10 min × 1.4 = 14, × 1.3 = 19, + 10 waiting
+        $this->assertSame(['walk', 5, 350, 2, 4], [$walk['mode'], $walk['minutes'], $walk['meters'], $walk['start'], $walk['end']]);
+        // One line through both legs, without repeating the stop where they meet.
+        $this->assertCount(5, $route['geometry']['coordinates']);
+        $this->assertSame([['text' => 'Head north on Ayala Avenue', 'meters' => 400], ['text' => 'Turn right onto Paseo de Roxas', 'meters' => 260]], $ride['steps']);
+
+        Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'k')
+            && $request['coordinates'] === [[121.05, 14.55], [121.06, 14.56]]);
+    }
+
+    public function test_routing_caches_street_routes_and_backs_off_when_ors_is_out_of_quota(): void
+    {
+        config(['services.openrouteservice.key' => 'k', 'services.openrouteservice.url' => 'https://ors.test', 'services.osrm.url' => null]);
+        Http::fake(['ors.test/*' => Http::sequence()
+            ->push($this->orsLeg(600, 3000, [[121.05, 14.55], [121.06, 14.56]]))
+            ->push(null, 429)]);
+        $routing = app(RoutingService::class);
+        $a = [['lat' => 14.55, 'lng' => 121.05], ['lat' => 14.56, 'lng' => 121.06]];
+        $b = [['lat' => 14.57, 'lng' => 121.07], ['lat' => 14.58, 'lng' => 121.08]];
+
+        $this->assertSame('ors', $routing->route($a, 'car')['source']);
+        $this->assertSame('ors', $routing->route($a, 'car')['source']); // cached, no second request
+        $this->assertSame('estimate', $routing->route($b, 'car')['source']); // 429
+        $this->assertSame('estimate', $routing->route([['lat' => 14.59, 'lng' => 121.09], ['lat' => 14.6, 'lng' => 121.1]], 'car')['source']);
+        Http::assertSentCount(2); // after the 429 it stops asking for a while
+    }
+
+    public function test_plan_route_names_the_stops_of_each_leg(): void
+    {
+        $plan = $this->newPlan();
+        $this->addStop($plan['id'], ['place_id' => $this->place('A', 'cafe', 14.55, 121.05)->id])->assertCreated();
+        $this->addStop($plan['id'], ['place_id' => $this->place('B', 'museum', 14.56, 121.05)->id])->assertCreated();
+
+        $route = $this->actingAs($this->ana)->getJson("/api/plans/{$plan['id']}")->assertOk()->json('plan.route');
+        $stops = $this->actingAs($this->ana)->getJson("/api/plans/{$plan['id']}")->json('plan.stops');
+
+        $this->assertCount(1, $route['legs']);
+        $this->assertSame([$stops[0]['id'], $stops[1]['id']], [$route['legs'][0]['from_stop'], $route['legs'][0]['to_stop']]);
+        $this->assertSame('estimate', $route['legs'][0]['source']);
+        $this->assertSame($stops[1]['travel_min'], $route['legs'][0]['minutes']);
+    }
+
     public function test_broadcast_auth_for_plan_presence_channel(): void
     {
         Event::fake([PlanChanged::class]);

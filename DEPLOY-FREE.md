@@ -8,9 +8,10 @@ Puts the DateMate backend on the internet for ₱0 using services that **don't a
 | Database (Postgres + PostGIS) | [Neon](https://neon.com) free | 1 GB storage, 100 compute-hours/month, sleeps after 5 min idle |
 | Profile pictures and place photos | [Backblaze B2](https://www.backblaze.com/cloud-storage) (or Supabase Storage) | 10 GB on B2 |
 | Verification emails | [Brevo](https://www.brevo.com) | 300 emails/day |
+| Street routes and directions | [OpenRouteService](https://openrouteservice.org) | 2,000 routes/day |
 | Keeping it awake | [cron-job.org](https://cron-job.org) | free |
 
-Not included: **Redis** (the database does its job), and **road routing (OSRM)**, which needs more memory than any card-free host gives. Travel times are estimated from distance instead. Maps (OpenFreeMap) and AI (Gemini/Groq) work the same as on your PC.
+Not included: **Redis** (the database does its job), and a self-hosted routing server (OSRM), which needs more memory than any card-free host gives. OpenRouteService draws routes along real streets instead, with turn-by-turn steps. Maps (OpenFreeMap) and AI (Gemini/Groq) work the same as on your PC.
 
 > This is fine for you and a few friends, not for a public launch. For a server that runs everything with no sleeping, including real road routing, see [DEPLOY.md](DEPLOY.md) (Oracle Cloud, free, but asks for a card to verify you).
 >
@@ -94,6 +95,7 @@ Write down `REVERB_APP_KEY`, because the app needs it (step 8).
    - `DB_URL`: the Neon string
    - `AWS_ACCESS_KEY_ID` = keyID, `AWS_SECRET_ACCESS_KEY` = applicationKey, `AWS_BUCKET`, `AWS_DEFAULT_REGION` = `us-west-004`, `AWS_ENDPOINT` = `https://s3.us-west-004.backblazeb2.com`
    - `MAIL_MAILER` = `brevo`, `BREVO_API_KEY` = the API key, `MAIL_FROM_ADDRESS` = the sender you verified
+   - `ORS_API_KEY`: sign up at https://openrouteservice.org/dev/#/signup (no card), then **Dashboard → Tokens → Create token** (Standard). Without it, map routes are straight lines with estimated times.
    - Optional: `GEMINI_API_KEY`, `GROQ_API_KEY`, `GOOGLE_CLIENT_IDS`
 5. **Deploy Web Service**. The first build takes about 5–10 minutes. Each start runs the migrations by itself.
 6. Check it: open `https://YOUR-SERVICE.onrender.com/api/ping`. It should show `{"app":"datemate"}`.
@@ -128,4 +130,5 @@ Push to GitHub (`git push`). Render rebuilds and restarts by itself, running new
 | Pictures don't upload or show | Each start logs an uploads check near the top of the Logs: "Bucket OK", or the reason it failed (`SignatureDoesNotMatch` = wrong secret key or the master key, `NoSuchBucket` = wrong bucket name, quotes or spaces in a value). "Uploads disk: local" means `UPLOADS_DISK=s3` is missing |
 | No live updates | The app's `EXPO_PUBLIC_REVERB_KEY` must equal `REVERB_APP_KEY`. The app should be using the `https://` address |
 | Neon says compute limit reached | Something keeps the database awake all month. Make sure the keep-awake job pings `/api/ping`, not another page |
+| Routes are straight lines | `ORS_API_KEY` is missing or wrong, or the day's 2,000 free routes ran out (it tries again after 15 minutes). Routes already found are kept for a week |
 | Out of memory in Logs | The free 512 MB is the limit. Lower `pm.max_children` in `api/docker/render/fpm-pool.conf` |

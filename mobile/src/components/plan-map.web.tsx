@@ -10,7 +10,7 @@ import { planLayers, routeGeoJSON, stopsBounds, stopsGeoJSON, type PlanMapProps 
 setWorkerUrl('/maplibre-gl-worker.mjs');
 
 /** Route map for a plan (web). */
-export function PlanMap({ stops, route, dark, primary, onSelect }: PlanMapProps) {
+export function PlanMap({ stops, route, dark, primary, casing, onSelect }: PlanMapProps) {
   const container = useRef<HTMLDivElement | null>(null);
   const map = useRef<MapLibreMap | null>(null);
   const ready = useRef(false);
@@ -31,10 +31,12 @@ export function PlanMap({ stops, route, dark, primary, onSelect }: PlanMapProps)
     map.current = m;
 
     m.on('load', () => {
-      const layers = planLayers(primary);
+      const layers = planLayers(primary, casing);
       m.addSource('route', { type: 'geojson', data: routeGeoJSON(latest.current.route) });
       m.addSource('stops', { type: 'geojson', data: stopsGeoJSON(latest.current.stops) });
-      m.addLayer({ ...layers.line, source: 'route' } as unknown as LayerSpecification);
+      for (const layer of [layers.casing, layers.line, layers.walk, layers.arrows]) {
+        m.addLayer({ ...layer, source: 'route' } as unknown as LayerSpecification);
+      }
       m.addLayer({ ...layers.dots, source: 'stops' } as unknown as LayerSpecification);
       m.addLayer({ ...layers.numbers, source: 'stops' } as unknown as LayerSpecification);
       ready.current = true;

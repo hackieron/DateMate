@@ -123,12 +123,22 @@ class PlanService
     /** Route line through the located stops, for the map. */
     public function routeGeometry(DatePlan $plan): ?array
     {
-        $points = $plan->stops->filter(fn (PlanStop $s) => $s->place !== null)
-            ->map(fn (PlanStop $s) => $this->point($s->place))->values()->all();
+        $located = $plan->stops->filter(fn (PlanStop $s) => $s->place !== null)->values();
+        $points = $located->map(fn (PlanStop $s) => $this->point($s->place))->all();
 
         $route = $this->routing->route($points, $plan->transport);
+        if (! $route['geometry']) {
+            return null;
+        }
 
-        return $route['geometry'] ? [...$route['geometry'], 'source' => $route['source']] : null;
+        // Each leg says which stops it joins, and where it sits in the line (start/end indexes).
+        $legs = array_map(fn (array $leg, int $i) => [
+            'from_stop' => $located[$i]->id,
+            'to_stop' => $located[$i + 1]->id,
+            ...$leg,
+        ], $route['legs'], array_keys($route['legs']));
+
+        return [...$route['geometry'], 'source' => $route['source'], 'legs' => $legs];
     }
 
     public function point(Place $place): array

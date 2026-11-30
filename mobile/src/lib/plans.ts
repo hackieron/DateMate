@@ -56,8 +56,25 @@ export type Plan = {
   checklist: { id: number; label: string; done: boolean; done_by: number | null }[];
   totals: { estimated: number; spent: number; stops_done: number; stops: number; end_time: string | null };
   issues: PlanIssue[];
-  route: (GeoJSON.LineString & { source: 'osrm' | 'estimate' }) | null;
+  route: PlanRoute | null;
 };
+
+/** One part of the trip between two stops. `start`/`end` index into the route line's coordinates. */
+export type RouteLeg = {
+  from_stop: number;
+  to_stop: number;
+  mode: 'drive' | 'walk';
+  minutes: number;
+  meters: number;
+  /** ors/osrm follow real streets; estimate is a straight line. */
+  source: 'ors' | 'osrm' | 'estimate';
+  start: number;
+  end: number;
+  steps: { text: string; meters: number }[];
+};
+
+/** The line through every stop. `legs` is missing from older servers. */
+export type PlanRoute = GeoJSON.LineString & { source: RouteLeg['source']; legs?: RouteLeg[] };
 
 export type PlanListItem = {
   id: number;

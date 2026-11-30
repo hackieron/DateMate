@@ -6,9 +6,9 @@ import { DEFAULT_CENTER, MAP_STYLE } from '@/lib/map';
 import { planLayers, routeGeoJSON, stopsBounds, stopsGeoJSON, type PlanMapProps } from '@/lib/plan-map';
 
 /** Route map for a plan (native). Needs a development build. */
-export function PlanMap({ stops, route, dark, primary, onSelect }: PlanMapProps) {
+export function PlanMap({ stops, route, dark, primary, casing, onSelect }: PlanMapProps) {
   const camera = useRef<CameraRef>(null);
-  const layers = planLayers(primary);
+  const layers = planLayers(primary, casing);
   const bounds = stopsBounds(stops);
   const boundsKey = bounds?.join(',');
 
@@ -26,7 +26,10 @@ export function PlanMap({ stops, route, dark, primary, onSelect }: PlanMapProps)
         initialViewState={bounds ? { bounds } : { center: [DEFAULT_CENTER.lng, DEFAULT_CENTER.lat], zoom: 12 }}
       />
       <GeoJSONSource id="route" data={routeGeoJSON(route)}>
+        <Layer {...layers.casing} />
         <Layer {...layers.line} />
+        <Layer {...layers.walk} />
+        <Layer {...layers.arrows} />
       </GeoJSONSource>
       <GeoJSONSource
         id="stops"

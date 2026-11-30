@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, Text, TextInput, View } from 'react-native';
 
 import { AiPlanner } from '@/components/ai-planner';
 import { AudiencePicker } from '@/components/audience-picker';
@@ -29,6 +29,7 @@ import {
   type Plan,
   type PlanIssue,
   type PlanStop,
+  type RouteLeg,
   type Transport,
 } from '@/lib/plans';
 import { useCouple } from '@/lib/queries';
@@ -269,27 +270,125 @@ function Issues({ plan, onAct, pending }: { plan: Plan; onAct: Act; pending: Pen
 function RouteMap({ plan }: { plan: Plan }) {
   const c = useTheme();
   const dark = useActiveTheme().dark;
-  const stops = plan.stops
-    .filter((s) => s.place)
-    .map((s) => ({ id: s.id, n: s.position + 1, lat: s.place!.lat, lng: s.place!.lng, done: !!s.completed_at }));
+  const [open, setOpen] = useState<number | null>(null);
+  const located = plan.stops.filter((s) => s.place);
+  const stops = located.map((s) => ({ id: s.id, n: s.position + 1, lat: s.place!.lat, lng: s.place!.lng, done: !!s.completed_at }));
+  const legs = plan.route?.legs ?? [];
+  const estimated = legs.length ? legs.some((l) => l.source === 'estimate') : plan.route?.source === 'estimate';
 
   return (
     <View style={{ gap: Spacing.two }}>
       <View style={{ height: 360, borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: c.border }}>
-        <PlanMap stops={stops} route={plan.route} dark={dark} primary={c.primary} />
+        <PlanMap stops={stops} route={plan.route} dark={dark} primary={c.primary} casing={c.surfaceSolid} />
       </View>
-      {plan.route?.source === 'estimate' && plan.transport !== 'walk' ? (
-        <Text style={{ color: c.textSecondary, fontSize: 12 }}>Travel times are estimates (routing server offline).</Text>
+      {estimated ? (
+        <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+          Street routes weren&apos;t available for some parts, so they show as straight lines with estimated times.
+        </Text>
       ) : null}
       <Card>
-        {plan.stops.filter((s) => s.place).map((s) => (
-          <View key={s.id} style={{ flexDirection: 'row', gap: Spacing.two }}>
-            <Text style={{ color: c.primary, fontWeight: '800', width: 20 }}>{s.position + 1}</Text>
-            <Text numberOfLines={1} style={{ flex: 1, color: c.text }}>{s.name}</Text>
-            <Text style={{ color: c.textSecondary, fontSize: 13 }}>{formatTime(s.start_time)}</Text>
-          </View>
-        ))}
+        {located.map((s, i) => {
+          const leg = legs.find((l) => l.from_stop === s.id);
+          const next = leg ? located.find((x) => x.id === leg.to_stop) : undefined;
+          return (
+            <View key={s.id} style={{ gap: Spacing.two }}>
+              <View style={{ flexDirection: 'row', gap: Spacing.two }}>
+                <Text style={{ color: c.primary, fontWeight: '800', width: 20 }}>{s.position + 1}</Text>
+                <Text numberOfLines={1} style={{ flex: 1, color: c.text }}>{s.name}</Text>
+                <Text style={{ color: c.textSecondary, fontSize: 13 }}>{formatTime(s.start_time)}</Text>
+              </View>
+              {leg && next ? (
+                <RouteLegRow
+                  leg={leg}
+                  transport={plan.transport}
+                  from={s}
+                  to={next}
+                  isOpen={open === i}
+                  onToggle={() => setOpen(open === i ? null : i)}
+                />
+              ) : null}
+            </View>
+          );
+        })}
       </Card>
+    </View>
+  );
+}
+
+const CHEVRON: SymbolViewProps['name'] = { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' };
+
+/** Travel between two stops on the Map tab: time and distance, then turn-by-turn steps when opened. */
+function RouteLegRow({
+  leg,
+  transport,
+  from,
+  to,
+  isOpen,
+  onToggle,
+}: {
+  leg: RouteLeg;
+  transport: Transport;
+  from: PlanStop;
+  to: PlanStop;
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  const c = useTheme();
+  const walking = leg.mode === 'walk';
+  const icon = walking ? TRANSPORT.walk.icon : TRANSPORT[transport].icon;
+  const how = walking ? 'walk' : transport === 'commute' ? 'commute' : 'drive';
+  const time = `${leg.source === 'estimate' ? '~' : ''}${leg.minutes} min ${how}`;
+  const distance = formatDistance(leg.meters);
+
+  const openMaps = () => {
+    const mode = walking ? 'walking' : transport === 'commute' ? 'transit' : 'driving';
+    const url =
+      'https://www.google.com/maps/dir/?api=1' +
+      `&origin=${from.place!.lat},${from.place!.lng}&destination=${to.place!.lat},${to.place!.lng}&travelmode=${mode}`;
+    Linking.openURL(url).catch(() => toast("Couldn't open Google Maps.", 'error'));
+  };
+
+  return (
+    <View style={{ marginLeft: 6, paddingLeft: 22, borderLeftWidth: 2, borderLeftColor: c.border, gap: Spacing.two }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isOpen }}
+        accessibilityLabel={`${time}${distance ? `, ${distance}` : ''} to ${to.name}. ${isOpen ? 'Hide' : 'Show'} directions`}
+        onPress={onToggle}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, minHeight: 44 }}>
+        <SymbolView name={icon} tintColor={c.textSecondary} size={16} />
+        <Text style={{ flex: 1, color: c.textSecondary, fontSize: 13 }}>
+          {time}
+          {distance ? ` · ${distance}` : ''}
+        </Text>
+        <View style={{ transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}>
+          <SymbolView name={CHEVRON} tintColor={c.textSecondary} size={18} />
+        </View>
+      </Pressable>
+      {isOpen ? (
+        <View style={{ gap: Spacing.two, paddingBottom: Spacing.two }}>
+          {leg.steps.length ? (
+            leg.steps.map((step, k) => (
+              <View key={k} style={{ flexDirection: 'row', gap: Spacing.two }}>
+                <Text style={{ flex: 1, color: c.text, fontSize: 14 }}>{step.text}</Text>
+                {step.meters > 0 ? (
+                  <Text style={{ color: c.textSecondary, fontSize: 13 }}>{formatDistance(step.meters)}</Text>
+                ) : null}
+              </View>
+            ))
+          ) : (
+            <Text style={{ color: c.textSecondary, fontSize: 13 }}>No step-by-step directions for this part.</Text>
+          )}
+          {transport === 'commute' && !walking ? (
+            <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+              Steps follow the roads. For jeepney, bus or train routes, open Google Maps.
+            </Text>
+          ) : null}
+          <View style={{ flexDirection: 'row' }}>
+            <Button title="Directions in Google Maps" variant="secondary" onPress={openMaps} />
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
