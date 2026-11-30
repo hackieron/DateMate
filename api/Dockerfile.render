@@ -10,6 +10,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=caddy:2.8 /usr/bin/caddy /usr/bin/caddy
+# The official binary may bind ports below 1024 (a file capability). Render's containers don't
+# allow that capability, so the binary wouldn't start at all ("Operation not permitted").
+# Caddy listens on $PORT (10000) here, so remove it.
+RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
+    && setcap -r /usr/bin/caddy \
+    && apt-get purge -y libcap2-bin && rm -rf /var/lib/apt/lists/*
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 COPY docker/php.ini /usr/local/etc/php/conf.d/zz-datemate.ini
