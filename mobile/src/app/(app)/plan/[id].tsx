@@ -316,6 +316,9 @@ function RouteMap({ plan }: { plan: Plan }) {
 }
 
 const CHEVRON: SymbolViewProps['name'] = { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' };
+// The app's own icon set: Google's logo is a trademark, so it isn't copied into the app.
+const MAP_ICON: SymbolViewProps['name'] = { ios: 'map.fill', android: 'map', web: 'map' };
+const EXTERNAL_ICON: SymbolViewProps['name'] = { ios: 'arrow.up.right', android: 'open_in_new', web: 'open_in_new' };
 
 /** Travel between two stops on the Map tab: time and distance, then turn-by-turn steps when opened. */
 function RouteLegRow({
@@ -384,9 +387,15 @@ function RouteLegRow({
               Steps follow the roads. For jeepney, bus or train routes, open Google Maps.
             </Text>
           ) : null}
-          <View style={{ flexDirection: 'row' }}>
-            <Button title="Directions in Google Maps" variant="secondary" onPress={openMaps} />
-          </View>
+          <Button
+            title="Open in Google Maps"
+            variant="secondary"
+            small
+            icon={MAP_ICON}
+            trailingIcon={EXTERNAL_ICON}
+            accessibilityHint="Opens directions for this part in Google Maps"
+            onPress={openMaps}
+          />
         </View>
       ) : null}
     </View>

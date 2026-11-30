@@ -200,23 +200,38 @@ export function Button({
   loading,
   variant = 'primary',
   disabled,
+  icon,
+  trailingIcon,
+  small,
+  accessibilityHint,
 }: {
   title: string;
   onPress: () => void;
   loading?: boolean;
   variant?: 'primary' | 'secondary' | 'link';
   disabled?: boolean;
+  /** Shown before the title. */
+  icon?: SymbolViewProps['name'];
+  /** Shown after the title, e.g. "opens another app". */
+  trailingIcon?: SymbolViewProps['name'];
+  /** A compact button for actions inside a list or card. Still at least 44 tall. */
+  small?: boolean;
+  accessibilityHint?: string;
 }) {
   const c = useTheme();
   const isPrimary = variant === 'primary';
   const off = disabled || loading;
+  const color = isPrimary ? c.primaryText : variant === 'link' ? c.primary : c.text;
+  const size = small ? 14 : 16;
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityHint={accessibilityHint}
       onPress={onPress}
       disabled={off}
       style={({ pressed }) => [
         variant === 'link' ? styles.link : styles.button,
+        small && styles.buttonSmall,
         variant === 'primary' && { backgroundColor: c.primary },
         variant === 'secondary' && { backgroundColor: c.backgroundElement, borderColor: c.border, borderWidth: 1 },
         { opacity: off ? 0.5 : pressed ? 0.8 : 1 },
@@ -224,14 +239,11 @@ export function Button({
       {loading ? (
         <ActivityIndicator color={isPrimary ? c.primaryText : c.text} />
       ) : (
-        <Text
-          style={{
-            color: isPrimary ? c.primaryText : variant === 'link' ? c.primary : c.text,
-            fontWeight: '700',
-            fontSize: 16,
-          }}>
-          {title}
-        </Text>
+        <>
+          {icon ? <SymbolView name={icon} tintColor={variant === 'secondary' ? c.primary : color} size={size + 4} /> : null}
+          <Text style={{ color, fontWeight: small ? '600' : '700', fontSize: size }}>{title}</Text>
+          {trailingIcon ? <SymbolView name={trailingIcon} tintColor={c.textSecondary} size={size} /> : null}
+        </>
       )}
     </Pressable>
   );
@@ -405,7 +417,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 30, fontWeight: '800' },
   body: { fontSize: 16, lineHeight: 22 },
   input: { borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: Spacing.three, paddingVertical: 14, fontSize: 16 },
-  button: { borderRadius: Radius.md, paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
+  button: { borderRadius: Radius.md, paddingVertical: 16, flexDirection: 'row', gap: Spacing.two, alignItems: 'center', justifyContent: 'center' },
+  buttonSmall: { paddingVertical: 10, paddingHorizontal: Spacing.three, minHeight: 44 },
   link: { paddingVertical: Spacing.two, alignItems: 'center' },
   sectionCard: { overflow: 'hidden', borderWidth: 1, borderRadius: Radius.xl, padding: Spacing.three, gap: Spacing.three },
   choice: {
