@@ -95,22 +95,7 @@ class StopTweaker
         }
         $this->usage->log($user, 'tweak', $response, (int) ((microtime(true) - $started) * 1000), $this->router->errors);
 
-        $place = Place::find($choice->id);
-
-        // Keep the plan's one-line summary in step with the swap.
-        if ($current && $plan->ai_summary && str_contains($plan->ai_summary, $current->name)) {
-            $plan->forceFill(['ai_summary' => str_replace($current->name, $place->name, $plan->ai_summary)])->save();
-        }
-
-        $stop->update([
-            'place_id' => $place->id,
-            'custom_name' => null,
-            'duration_min' => $this->plans->defaultDuration($place),
-            'est_cost' => $this->plans->defaultCost($place),
-            'ai_reason' => $reason ?: $this->rules->reason($ctx, $choice),
-        ]);
-        $this->plans->refreshTravel($plan);
-        $this->plans->cascadeFrom($plan, $stop->fresh());
+        $this->plans->replacePlace($plan, $stop, Place::find($choice->id), $reason ?: $this->rules->reason($ctx, $choice));
 
         return ['planner' => $response?->provider ?? 'rules', 'note' => $note];
     }

@@ -47,6 +47,31 @@ class PlanService
         });
     }
 
+    /**
+     * Puts another place in a stop's slot. How long, the cost and the travel times follow the new
+     * place, and the plan's one-line summary keeps naming what's really in it.
+     */
+    public function replacePlace(DatePlan $plan, PlanStop $stop, Place $place, ?string $reason = null): void
+    {
+        DB::transaction(function () use ($plan, $stop, $place, $reason) {
+            $old = $stop->place;
+            if ($old && $plan->ai_summary && str_contains($plan->ai_summary, $old->name)) {
+                $plan->forceFill(['ai_summary' => str_replace($old->name, $place->name, $plan->ai_summary)])->save();
+            }
+
+            $stop->update([
+                'place_id' => $place->id,
+                'custom_name' => null,
+                'duration_min' => $this->defaultDuration($place),
+                'est_cost' => $this->defaultCost($place),
+                'ai_reason' => $reason,
+            ]);
+            $stop->unsetRelation('place');
+            $this->refreshTravel($plan);
+            $this->cascadeFrom($plan, $stop->fresh());
+        });
+    }
+
     /** @param list<int> $stopIds full list in the new order */
     public function reorder(DatePlan $plan, array $stopIds): void
     {

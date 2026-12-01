@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PlanResource;
 use App\Models\DatePlan;
+use App\Models\Place;
 use App\Models\PlanChecklistItem;
 use App\Models\PlanStop;
 use App\Models\User;
@@ -213,7 +214,20 @@ class PlanController extends Controller
             'est_cost' => ['sometimes', 'nullable', 'integer', 'between:0,100000'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
             'custom_name' => ['sometimes', 'string', 'max:100'],
+            // Swapping in a place the person picked themselves.
+            'place_id' => ['sometimes', 'integer', 'exists:places,id'],
         ]);
+
+        $placeId = (int) ($data['place_id'] ?? 0);
+        unset($data['place_id']);
+        if ($placeId && $placeId !== $stop->place_id) {
+            // What happened at a finished stop, and what was spent there, belongs to that place.
+            if ($stop->completed_at) {
+                throw ValidationException::withMessages(['place_id' => 'Mark this stop not done before replacing it.']);
+            }
+            $this->plans->replacePlace($plan, $stop, Place::findOrFail($placeId));
+            $stop->refresh();
+        }
         $stop->update($data);
 
         return $this->changed($request->user(), $plan);

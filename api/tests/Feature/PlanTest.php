@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\PlanChanged;
+use App\Models\PlanStop;
 use App\Models\DatePlan;
 use App\Models\Place;
 use App\Models\User;
@@ -488,6 +489,35 @@ class PlanTest extends TestCase
         $this->actingAs($this->ben)->postJson($url, [...$here, 'stop_id' => 999999])->assertNotFound();
         $this->actingAs($this->ben)->postJson($url, [...$here, 'lat' => 200])->assertUnprocessable();
         $this->actingAs(User::factory()->create())->postJson($url, $here)->assertNotFound();
+    }
+
+    public function test_a_stop_can_be_replaced_with_a_place_you_pick(): void
+    {
+        $plan = $this->newPlan();
+        $cafe = $this->place('Old Cafe', 'cafe', 14.55, 121.05);
+        $museum = $this->place('New Museum', 'museum', 14.56, 121.05);
+        $this->addStop($plan['id'], ['place_id' => $cafe->id])->assertCreated();
+        $stop = $this->actingAs($this->ana)->getJson("/api/plans/{$plan['id']}")->json('plan.stops.0');
+        DatePlan::whereKey($plan['id'])->update(['ai_summary' => 'Coffee at Old Cafe.']);
+        PlanStop::whereKey($stop['id'])->update(['ai_reason' => 'You both like coffee.']);
+
+        $this->actingAs($this->ben)->patchJson("/api/stops/{$stop['id']}", ['place_id' => $museum->id])->assertOk()
+            ->assertJsonCount(1, 'plan.stops')
+            ->assertJsonPath('plan.stops.0.id', $stop['id'])
+            ->assertJsonPath('plan.stops.0.name', 'New Museum')
+            ->assertJsonPath('plan.stops.0.place.id', $museum->id)
+            ->assertJsonPath('plan.stops.0.start_time', $stop['start_time'])
+            ->assertJsonPath('plan.stops.0.duration_min', config('places.durations.museum', config('places.default_duration')))
+            ->assertJsonPath('plan.stops.0.ai_reason', null)
+            ->assertJsonPath('plan.ai_summary', 'Coffee at New Museum.');
+
+        $this->actingAs($this->ana)->patchJson("/api/stops/{$stop['id']}", ['place_id' => 999999])->assertUnprocessable();
+        $this->actingAs(User::factory()->create())->patchJson("/api/stops/{$stop['id']}", ['place_id' => $cafe->id])->assertNotFound();
+
+        // A finished stop keeps its place.
+        $this->actingAs($this->ana)->putJson("/api/stops/{$stop['id']}/complete")->assertOk();
+        $this->actingAs($this->ana)->patchJson("/api/stops/{$stop['id']}", ['place_id' => $cafe->id])->assertUnprocessable();
+        $this->assertSame($museum->id, PlanStop::find($stop['id'])->place_id);
     }
 
     public function test_broadcast_auth_for_plan_presence_channel(): void

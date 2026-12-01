@@ -9,24 +9,31 @@ import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { DEFAULT_CENTER } from '@/lib/map';
 import { useFavorites, useNearbyPlaces, type PlaceSummary } from '@/lib/places';
+import { flushPlanEdits } from '@/lib/plan-edits';
 import { usePlan, usePlanAction } from '@/lib/plans';
 import { useAuth } from '@/stores/auth';
+import { toast } from '@/stores/toast';
 
 const FOOD = ['restaurant', 'fast_food', 'cafe', 'dessert', 'milk_tea'];
 
-/** Pick the next stop: saved spots, places near the last stop, or a custom item. */
+/**
+ * Pick the next stop: saved spots, places near the last stop, or a custom item. With `replace`,
+ * pick the place that takes over that stop instead.
+ */
 export default function AddStop() {
-  const { id, type } = useLocalSearchParams<{ id: string; type?: string }>();
+  const { id, type, replace } = useLocalSearchParams<{ id: string; type?: string; replace?: string }>();
   const planId = Number(id);
   const c = useTheme();
   const plan = usePlan(planId);
   const add = usePlanAction(planId);
   const hasPartner = useAuth((s) => !!s.user?.has_partner);
 
-  const [tab, setTab] = useState<'saved' | 'nearby' | 'custom'>(type === 'food' ? 'nearby' : 'saved');
+  const replaceId = replace ? Number(replace) : null;
+  const [tab, setTab] = useState<'saved' | 'nearby' | 'custom'>(type === 'food' || replace ? 'nearby' : 'saved');
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
-  const [forUs, setForUs] = useState(type !== 'food');
+  const [forUs, setForUs] = useState(type !== 'food' && !replace);
+  const [sameType, setSameType] = useState(false);
   const [food, setFood] = useState(type === 'food');
   const [custom, setCustom] = useState('');
 
@@ -35,18 +42,39 @@ export default function AddStop() {
     return () => clearTimeout(t);
   }, [search]);
 
-  // Search around the last stop on the map, so suggestions are close to where you'll be.
-  const lastPlace = [...(plan.data?.stops ?? [])].reverse().find((s) => s.place)?.place;
-  const center = lastPlace ? { lat: lastPlace.lat, lng: lastPlace.lng } : DEFAULT_CENTER;
-  const nearby = useNearbyPlaces(tab === 'nearby' ? center : null, 3, {
+  const replacing = plan.data?.stops.find((s) => s.id === replaceId);
+
+  // Search around the stop being replaced, or the last one on the map, to stay close to the plan.
+  const around =
+    replacing?.place ??
+    [...(plan.data?.stops ?? [])].reverse().find((s) => s.place && s.id !== replaceId)?.place;
+  const center = around ? { lat: around.lat, lng: around.lng } : DEFAULT_CENTER;
+  const category = sameType && replacing?.place ? [replacing.place.category.key] : food ? FOOD : undefined;
+  // A search by name looks much further, since you already know what you're after.
+  const nearby = useNearbyPlaces(tab === 'nearby' && plan.data ? center : null, q.trim() ? 30 : 3, {
     q,
     match: forUs ? (hasPartner ? 'us' : 'me') : undefined,
-    category: food ? FOOD : undefined,
+    category,
   });
   const favorites = useFavorites();
   const inPlan = new Set(plan.data?.stops.map((s) => s.place?.id).filter(Boolean));
 
   const pick = (body: object) => add.mutate({ path: `/plans/${planId}/stops`, body }, { onSuccess: () => router.back() });
+  const choose = (place: PlaceSummary) => {
+    if (add.isPending) return;
+    if (!replaceId) return pick({ place_id: place.id });
+    if (inPlan.has(place.id)) return toast(`${place.name} is already in this plan.`, 'info');
+    flushPlanEdits(planId);
+    add.mutate(
+      { path: `/stops/${replaceId}`, method: 'PATCH', body: { place_id: place.id } },
+      {
+        onSuccess: () => {
+          toast(`Replaced with ${place.name}.`, 'success');
+          router.back();
+        },
+      },
+    );
+  };
 
   const list = (places: PlaceSummary[] | undefined, empty: string) =>
     !places ? (
@@ -61,7 +89,7 @@ export default function AddStop() {
           render={(p) => (
             <PlaceRow
               place={{ ...p, name: inPlan.has(p.id) ? `${p.name} (already in plan)` : p.name }}
-              onPress={() => pick({ place_id: p.id })}
+              onPress={() => choose(p)}
             />
           )}
         />
@@ -72,11 +100,12 @@ export default function AddStop() {
 
   return (
     <Screen top>
-      <BackHeader title="Add a stop" onBack={router.back} />
+      <BackHeader title={replaceId ? 'Replace a stop' : 'Add a stop'} onBack={router.back} />
+      {replacing ? <Body muted>Pick what takes the place of {replacing.name}. It keeps its spot in the schedule.</Body> : null}
       <ChipRow>
         <Chip label="♥ Saved" selected={tab === 'saved'} onPress={() => setTab('saved')} />
-        <Chip label={lastPlace ? `📍 Near ${lastPlace.name}` : '📍 Nearby'} selected={tab === 'nearby'} onPress={() => setTab('nearby')} />
-        <Chip label="📝 Custom" selected={tab === 'custom'} onPress={() => setTab('custom')} />
+        <Chip label={around ? `📍 Near ${around.name}` : '📍 Nearby'} selected={tab === 'nearby'} onPress={() => setTab('nearby')} />
+        {replaceId ? null : <Chip label="📝 Custom" selected={tab === 'custom'} onPress={() => setTab('custom')} />}
       </ChipRow>
       <ErrorText>{add.error instanceof ApiError ? add.error.message : undefined}</ErrorText>
       {add.isPending ? <ActivityIndicator /> : null}
@@ -98,7 +127,14 @@ export default function AddStop() {
           />
           <ChipRow>
             <Chip label={hasPartner ? '💞 For us' : '✨ For me'} selected={forUs} onPress={() => setForUs((v) => !v)} />
-            <Chip label="🍽️ Food" selected={food} onPress={() => setFood((v) => !v)} />
+            <Chip label="🍽️ Food" selected={food} onPress={() => { setFood((v) => !v); setSameType(false); }} />
+            {replacing?.place ? (
+              <Chip
+                label={`Same type: ${replacing.place.category.label}`}
+                selected={sameType}
+                onPress={() => { setSameType((v) => !v); setFood(false); }}
+              />
+            ) : null}
           </ChipRow>
           {list(nearby.data?.places, 'Nothing matches nearby. Try turning off a filter.')}
         </View>

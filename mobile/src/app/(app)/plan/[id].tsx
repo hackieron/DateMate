@@ -23,6 +23,7 @@ import { GlassFill, GlassLiveBackdrop, GlassNest } from '@/components/glass';
 import { PartnerViewing } from '@/components/partner-viewing';
 import { DatePicker, DurationStepper, PeopleStepper, TimeStepper } from '@/components/pickers';
 import { PlanMap } from '@/components/plan-map';
+import { ActionRow, ActionTile, StopField } from '@/components/stop-tools';
 import { BackHeader, Button, Card, Chip, ChipRow, ErrorText, Field, LoadFailed, Screen, SectionTitle, Segmented } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useActiveTheme, useTheme } from '@/hooks/use-theme';
@@ -161,6 +162,10 @@ function PlanView({
   const [height, setHeight] = useState(0);
   const [topHeight, setTopHeight] = useState(0);
   const [bottomHeight, setBottomHeight] = useState(0);
+  // Behind another screen everything measures as nothing: keep the last real size.
+  const measure = (set: (size: number) => void, size: number) => {
+    if (size > 0) set(Math.round(size));
+  };
   const guide = useLiveGuide(plan, live, () => setLive(false));
 
   const located = plan.stops.filter((s) => s.place);
@@ -184,7 +189,10 @@ function PlanView({
   const padding = wide
     ? { top: 40, right: 40, bottom: 40, left: SIDE_WIDTH + 40 }
     : { top: Math.round(cover.top * fit), right: 36, bottom: Math.round(cover.bottom * fit), left: 36 };
-  const measured = !!(height && topHeight && bottomHeight);
+  // The bottom panel reports a smaller size before it knows the screen's, so wait for its real one.
+  // Once is enough: hiding it later mustn't move the camera.
+  const [measured, setMeasured] = useState(false);
+  if (!measured && height && topHeight && bottomHeight > height * 0.3) setMeasured(true);
   // The camera moves only when what it frames changes, or when asked to, so you can pan freely.
   const framed = me
     ? {
@@ -241,7 +249,7 @@ function PlanView({
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.background }} onLayout={(e) => setHeight(Math.round(e.nativeEvent.layout.height))}>
+    <View style={{ flex: 1, backgroundColor: c.background }} onLayout={(e) => measure(setHeight, e.nativeEvent.layout.height)}>
       <GlassLiveBackdrop
         content={
           <PlanMap
@@ -268,7 +276,7 @@ function PlanView({
             style={{ flex: 1, paddingTop: insets.top + Spacing.two, paddingBottom: insets.bottom + Spacing.two, paddingHorizontal: 12 }}>
             <View
               pointerEvents="box-none"
-              onLayout={(e) => setTopHeight(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}
+              onLayout={({ nativeEvent: { layout } }) => measure(setTopHeight, layout.height && layout.y + layout.height)}
               style={{ gap: Spacing.two, maxHeight: '60%' }}>
               <PlanHeader plan={plan} isOpen={top === 'details'} onToggle={() => toggleTop('details')} onEdit={edit} onBack={onBack} />
               {live ? (
@@ -287,7 +295,7 @@ function PlanView({
             </View>
 
             <View
-              onLayout={(e) => setBottomHeight(Math.round(e.nativeEvent.layout.height + insets.bottom + Spacing.two))}
+              onLayout={({ nativeEvent: { layout } }) => measure(setBottomHeight, layout.height && layout.height + insets.bottom + Spacing.two)}
               style={[
                 { flexShrink: 1, borderRadius: Radius.xl, borderWidth: 1, borderColor: c.glassEdge, overflow: 'hidden' },
                 // A share of the screen when open (more for the long forms); just the tabs when hidden.
@@ -724,6 +732,24 @@ const NOT_THERE: SymbolViewProps['name'] = { ios: 'location.north.circle', andro
 const FIT_ICON: SymbolViewProps['name'] = { ios: 'arrow.up.left.and.arrow.down.right', android: 'zoom_out_map', web: 'zoom_out_map' };
 const UP_ICON: SymbolViewProps['name'] = { ios: 'chevron.up', android: 'keyboard_arrow_up', web: 'keyboard_arrow_up' };
 const DOWN_ICON: SymbolViewProps['name'] = { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' };
+const REPLACE_ICON: SymbolViewProps['name'] = { ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz' };
+const CLOCK_ICON: SymbolViewProps['name'] = { ios: 'clock', android: 'schedule', web: 'schedule' };
+const LENGTH_ICON: SymbolViewProps['name'] = { ios: 'hourglass', android: 'hourglass_empty', web: 'hourglass_empty' };
+const COST_ICON: SymbolViewProps['name'] = { ios: 'banknote', android: 'payments', web: 'payments' };
+const EARLIER_ICON: SymbolViewProps['name'] = { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' };
+const LATER_ICON: SymbolViewProps['name'] = { ios: 'arrow.down', android: 'arrow_downward', web: 'arrow_downward' };
+const INFO_ICON: SymbolViewProps['name'] = { ios: 'info.circle', android: 'info', web: 'info' };
+const REMOVE_ICON: SymbolViewProps['name'] = { ios: 'trash', android: 'delete', web: 'delete' };
+
+/** The suggestions DateMate can look for, in place of a stop's current place. */
+const TWEAKS: Record<TweakAction, { label: string; says: string; icon: SymbolViewProps['name'] }> = {
+  swap: { label: 'Surprise me', says: 'Suggest another place', icon: { ios: 'shuffle', android: 'shuffle', web: 'shuffle' } },
+  cheaper: { label: 'Cheaper', says: 'Suggest a cheaper place', icon: { ios: 'tag', android: 'savings', web: 'savings' } },
+  closer: { label: 'Closer', says: 'Suggest a closer place', icon: { ios: 'location', android: 'near_me', web: 'near_me' } },
+  romantic: { label: 'Romantic', says: 'Suggest a more romantic place', icon: { ios: 'heart', android: 'favorite', web: 'favorite' } },
+  indoor: { label: 'Indoor', says: 'Suggest an indoor place', icon: { ios: 'house', android: 'home', web: 'home' } },
+  outdoor: { label: 'Outdoor', says: 'Suggest an outdoor place', icon: { ios: 'tree', android: 'park', web: 'park' } },
+};
 const CHEVRON: SymbolViewProps['name'] = { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' };
 // The app's own icon set: Google's logo is a trademark, so it isn't copied into the app.
 const MAP_ICON: SymbolViewProps['name'] = { ios: 'map.fill', android: 'map', web: 'map' };
@@ -896,16 +922,25 @@ function StopCard({
   const c = useTheme();
   const done = !!stop.completed_at;
   const tweak = useTweakStop(plan.id);
-  const tweaks: [TweakAction, string][] = [
-    ['swap', 'Swap'],
-    ['cheaper', 'Cheaper'],
-    ...(stop.position > 0 ? [['closer', 'Closer'] as [TweakAction, string]] : []),
-    ['romantic', 'More romantic'],
-    stop.place?.setting === 'indoor' ? ['outdoor', 'Outdoor'] : ['indoor', 'Indoor'],
+  const tweaks: TweakAction[] = [
+    'swap',
+    'cheaper',
+    ...(stop.position > 0 ? (['closer'] as const) : []),
+    'romantic',
+    stop.place?.setting === 'indoor' ? 'outdoor' : 'indoor',
   ];
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [spent, setSpent] = useState('');
-  const [cost, setCost] = useState(stop.est_cost !== null ? String(stop.est_cost) : '');
+  const savedCost = stop.est_cost !== null ? String(stop.est_cost) : '';
+  const [cost, setCost] = useState(savedCost);
+  // A new place, or someone else's edit, brings a new cost. Without this, leaving the field would
+  // save the old one over it.
+  const [costFrom, setCostFrom] = useState(savedCost);
+  if (costFrom !== savedCost) {
+    setCostFrom(savedCost);
+    setCost(savedCost);
+  }
   const last = plan.stops.length - 1;
 
   const completePath = `/stops/${stop.id}/complete`;
@@ -930,7 +965,10 @@ function StopCard({
           accessibilityRole="button"
           accessibilityLabel={`${stop.name}${hasIssue ? ', needs checking' : ''}. ${isOpen ? 'Close' : 'Change this stop'}`}
           accessibilityState={{ expanded: isOpen }}
-          onPress={onToggle}
+          onPress={() => {
+            setConfirmRemove(false);
+            onToggle();
+          }}
           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View
             style={{
@@ -1018,67 +1056,102 @@ function StopCard({
       {isOpen ? (
         <View style={{ gap: Spacing.three, borderTopWidth: 1, borderTopColor: c.border, paddingTop: Spacing.three }}>
           {stop.ai_reason ? (
-            <View style={{ flexDirection: 'row', gap: Spacing.two }}>
+            <View style={{ flexDirection: 'row', gap: Spacing.two, padding: 12, borderRadius: Radius.md, backgroundColor: c.backgroundSelected }}>
               <SymbolView name={SPARKLES} tintColor={c.primary} size={16} />
-              <Text style={{ flex: 1, color: c.textSecondary, fontSize: 13 }}>{stop.ai_reason}</Text>
+              <Text style={{ flex: 1, color: c.text, fontSize: 13, lineHeight: 18 }}>{stop.ai_reason}</Text>
             </View>
           ) : null}
 
-          {stop.place && !done ? (
+          {done ? null : (
             <View style={{ gap: Spacing.two }}>
-              <Text style={{ color: c.text, fontWeight: '700' }}>Find a better fit</Text>
-              <ChipRow>
-                {tweaks.map(([action, label]) => (
-                  <Chip
-                    key={action}
-                    label={label}
-                    loading={tweak.isPending && tweak.variables?.action === action}
-                    // One search at a time.
-                    onPress={() => {
-                      if (tweak.isPending) return;
-                      flushPlanEdits(plan.id);
-                      tweak.mutate({ stopId: stop.id, action }, { onSuccess: onAi });
-                    }}
-                  />
-                ))}
-              </ChipRow>
+              <ActionRow
+                icon={REPLACE_ICON}
+                title={stop.place ? 'Replace' : 'Pick a place'}
+                hint="Search and choose the place yourself"
+                onPress={() => {
+                  flushPlanEdits(plan.id);
+                  router.push({ pathname: '/plan/add', params: { id: String(plan.id), replace: String(stop.id) } });
+                }}
+              />
+              {stop.place ? (
+                <>
+                  <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: Spacing.one }}>Or let DateMate suggest one</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+                    {tweaks.map((action) => (
+                      <ActionTile
+                        key={action}
+                        third={tweaks.length > 4}
+                        icon={TWEAKS[action].icon}
+                        label={TWEAKS[action].label}
+                        accessibilityLabel={TWEAKS[action].says}
+                        loading={tweak.isPending && tweak.variables?.action === action}
+                        // One search at a time.
+                        disabled={tweak.isPending && tweak.variables?.action !== action}
+                        onPress={() => {
+                          flushPlanEdits(plan.id);
+                          tweak.mutate({ stopId: stop.id, action }, { onSuccess: onAi });
+                        }}
+                      />
+                    ))}
+                  </View>
+                </>
+              ) : null}
             </View>
-          ) : null}
+          )}
 
-          <View style={{ gap: Spacing.one }}>
-            <Text style={{ color: c.text, fontWeight: '700' }}>Starts at</Text>
-            <TimeStepper
-              label={`${stop.name} start time`}
-              value={stop.start_time}
-              onChange={(start_time) => editPlan(plan.id, `/stops/${stop.id}`, { start_time })}
-            />
+          <View style={{ gap: Spacing.three, borderTopWidth: 1, borderTopColor: c.border, paddingTop: Spacing.three }}>
+            <StopField icon={CLOCK_ICON} label="Starts at">
+              <TimeStepper
+                label={`${stop.name} start time`}
+                value={stop.start_time}
+                onChange={(start_time) => editPlan(plan.id, `/stops/${stop.id}`, { start_time })}
+              />
+            </StopField>
+            <StopField icon={LENGTH_ICON} label="How long">
+              <DurationStepper
+                value={stop.duration_min}
+                onChange={(duration_min) => editPlan(plan.id, `/stops/${stop.id}`, { duration_min })}
+              />
+            </StopField>
+            <StopField icon={COST_ICON} label="Cost per person (₱)">
+              <TextInput
+                value={cost}
+                onChangeText={(v) => setCost(v.replace(/\D/g, '').slice(0, 6))}
+                onBlur={() => {
+                  if (cost !== savedCost) patch({ est_cost: cost === '' ? null : Number(cost) });
+                }}
+                keyboardType="number-pad"
+                placeholder="Unknown"
+                placeholderTextColor={c.textSecondary}
+                accessibilityLabel="Cost per person in pesos"
+                style={{
+                  minHeight: 44, color: c.text, fontSize: 16, fontWeight: '700', backgroundColor: c.backgroundElement,
+                  borderRadius: Radius.md, borderWidth: 1, borderColor: c.border, paddingHorizontal: Spacing.three, paddingVertical: 10,
+                }}
+              />
+            </StopField>
           </View>
-          <View style={{ gap: Spacing.one }}>
-            <Text style={{ color: c.text, fontWeight: '700' }}>How long</Text>
-            <DurationStepper
-              value={stop.duration_min}
-              onChange={(duration_min) => editPlan(plan.id, `/stops/${stop.id}`, { duration_min })}
-            />
-          </View>
-          <Field
-            label="Cost per person (₱)"
-            value={cost}
-            onChangeText={(v) => setCost(v.replace(/\D/g, '').slice(0, 6))}
-            onBlur={() => patch({ est_cost: cost === '' ? null : Number(cost) })}
-            keyboardType="number-pad"
-            placeholder="Unknown"
-          />
-          <ChipRow>
-            {stop.position > 0 ? <Chip label="Move earlier" onPress={() => move(-1)} /> : null}
-            {stop.position < last ? <Chip label="Move later" onPress={() => move(1)} /> : null}
+
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two }}>
+            {stop.position > 0 ? <ActionTile icon={EARLIER_ICON} label="Earlier" accessibilityLabel="Move earlier" onPress={() => move(-1)} /> : null}
+            {stop.position < last ? <ActionTile icon={LATER_ICON} label="Later" accessibilityLabel="Move later" onPress={() => move(1)} /> : null}
             {stop.place ? (
-              <Chip
+              <ActionTile
+                icon={INFO_ICON}
                 label="Place info"
                 onPress={() => router.push({ pathname: '/place/[id]', params: { id: String(stop.place!.id) } })}
               />
             ) : null}
-            <Chip label="Remove" onPress={() => onAct({ path: `/stops/${stop.id}`, method: 'DELETE' })} />
-          </ChipRow>
+            {/* A second tap, so a stray one can't take the stop away. */}
+            <ActionTile
+              icon={REMOVE_ICON}
+              label={confirmRemove ? 'Tap to remove' : 'Remove'}
+              accessibilityLabel={confirmRemove ? `Yes, remove ${stop.name}` : `Remove ${stop.name}`}
+              danger={confirmRemove}
+              loading={saving && confirmRemove}
+              onPress={() => (confirmRemove ? onAct({ path: `/stops/${stop.id}`, method: 'DELETE' }) : setConfirmRemove(true))}
+            />
+          </View>
         </View>
       ) : null}
 

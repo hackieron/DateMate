@@ -270,11 +270,25 @@ export function PeopleStepper({ value, onChange, max }: { value: number; onChang
 export function DurationStepper({ value, onChange }: { value: number; onChange: (min: number) => void }) {
   const c = useTheme();
   const label = value >= 60 ? `${Math.floor(value / 60)}h${value % 60 ? ` ${value % 60}m` : ''}` : `${value} min`;
+  const button = (symbol: string, name: string, next: number) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      onPress={() => onChange(next)}
+      style={({ pressed }) => ({
+        width: 44, height: 44, borderRadius: Radius.pill, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: c.backgroundElement, borderWidth: 1, borderColor: c.border, opacity: pressed ? 0.7 : 1,
+      })}>
+      <Text style={{ color: c.text, fontSize: 22, fontWeight: '700' }}>{symbol}</Text>
+    </Pressable>
+  );
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
-      <Chip label="−" onPress={() => onChange(Math.max(15, value - 15))} />
-      <Text style={{ color: c.text, fontWeight: '700', minWidth: 70, textAlign: 'center' }}>{label}</Text>
-      <Chip label="+" onPress={() => onChange(Math.min(720, value + 15))} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.three }}>
+      {button('−', '15 minutes shorter', Math.max(15, value - 15))}
+      <Text accessibilityLiveRegion="polite" style={{ width: 132, textAlign: 'center', color: c.text, fontSize: 20, fontWeight: '800' }}>
+        {label}
+      </Text>
+      {button('+', '15 minutes longer', Math.min(720, value + 15))}
     </View>
   );
 }
