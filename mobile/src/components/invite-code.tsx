@@ -2,6 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Share, Text, View } from 'react-native';
 
+import { QrCode } from '@/components/qr-code';
 import { Body, Button, ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -13,7 +14,7 @@ function hoursLeft(iso: string) {
 }
 
 /**
- * A 6-digit invite code with share, copy and "new code". `message` is the text shared along with
+ * An invite as a QR code and a 6-digit code, with share, copy and "new code". `message` is the text shared along with
  * the code and link. Without a code yet, shows one button to make it.
  */
 export function InviteCode({
@@ -48,6 +49,10 @@ export function InviteCode({
     <View style={{ gap: Spacing.two }}>
       {invite ? (
         <>
+          <QrCode value={invite.link} label="Invite QR code" />
+          <Text style={{ textAlign: 'center', color: c.textSecondary, fontSize: 13 }}>
+            Scan it in DateMate, or type this code:
+          </Text>
           <Text
             selectable
             accessibilityLabel={`Invite code ${invite.code.split('').join(' ')}`}

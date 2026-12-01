@@ -63,9 +63,9 @@ export default function Join() {
             onPress={() =>
               invite &&
               accept.mutate(invite, {
-                // A new circle opens on its own page; a partner goes back Home.
+                // A new circle opens on the People tab; a partner goes back Home.
                 onSuccess: (r) =>
-                  r.kind === 'group' ? router.replace({ pathname: '/circle/[id]', params: { id: String(r.circle.id) } }) : done(),
+                  r.kind === 'group' ? router.dismissTo({ pathname: '/partner', params: { circle: String(r.circle.id) } }) : done(),
               })
             }
           />

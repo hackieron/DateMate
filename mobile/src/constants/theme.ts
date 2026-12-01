@@ -48,6 +48,12 @@ export const Spacing = {
   six: 64,
 } as const;
 
+/** QR codes stay dark on white in every theme, or cameras can't read them. */
+export const QrColors = { ink: '#000000', paper: '#FFFFFF' } as const;
+
+/** The light and shadow that make a bubble look round, laid over theme colors with an opacity. */
+export const SphereLight = { shine: '#FFFFFF', shadow: '#000000' } as const;
+
 export const Radius = { sm: 6, md: 10, lg: 14, xl: 22, pill: 999 } as const;
 
 /** The pink look of the signed-out screens. Fixed: these don't follow the theme picker. */
