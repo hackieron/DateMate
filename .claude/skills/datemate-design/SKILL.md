@@ -107,7 +107,11 @@ The bottom navigation is the floating bar in `components/floating-tab-bar.tsx` (
 
 ## People map
 
-The People tab leads with a mind map (`components/people-map.tsx`, from the user's reference): one node in the middle, solid round nodes around it, one `primary` accent (no color per branch). The usual audience has a star badge and a solid line, so it doesn't rely on color. Empty spots (invite, add) have dashed rings. Node fills are `surfaceSolid`, so lines stop at the edge. At most 8 nodes, with the rest folded into "+N", and everything on the map is also reachable from the list or the circle page. Nodes spread from the middle on change, except with reduced motion.
+The People tab leads with a mind map (`components/people-map.tsx`, from the user's reference): one node in the middle, solid round nodes around it, one `primary` accent (no color per branch). The usual audience has a star badge and a solid line, so it doesn't rely on color. Empty spots (invite, add) have dashed rings. Node fills are `surfaceSolid`, so lines stop at the edge. At most 8 nodes, with the rest folded into "+N", and everything on the map is also reachable from the list or the sections under it. A picked circle shows everything about it under the map (`components/circle-view.tsx`), at the user's request, so don't add a separate circle page. Fold secondary sections (`FoldCard`) to keep it short. Nodes spread from the middle on change, except with reduced motion.
+
+## Interest bubbles
+
+A circle's shared interests (`components/interest-bubbles.tsx`) are soft, squishy 3D balls, at the user's request: a draggable, zoomable cluster, bigger the more people picked it. They flatten where they push into each other (the user's pick from drafts: clear flat contacts, soft corners), small blank balls fill the gaps, each has its own brightness and saturation, and they stay still until one is poked or dragged. Their gradients and shadows are the one exception to "no gradients, glows or decorative shadows". Don't copy that shading elsewhere. Get colors from `lib/bubble-shades.ts`, which keeps text at 4.5:1 in every theme.
 
 ## Color
 

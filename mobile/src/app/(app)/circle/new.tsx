@@ -16,7 +16,7 @@ export default function NewCircle() {
   const submit = () =>
     create.mutate(
       { name: name.trim(), emoji },
-      { onSuccess: ({ circle }) => router.replace({ pathname: '/circle/[id]', params: { id: String(circle.id) } }) },
+      { onSuccess: ({ circle }) => router.dismissTo({ pathname: '/partner', params: { circle: String(circle.id) } }) },
     );
 
   return (

@@ -1,10 +1,11 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/avatar';
 import { AvatarStack } from '@/components/avatar-stack';
+import { CircleView } from '@/components/circle-view';
 import { GlassFill } from '@/components/glass';
 import { InviteCode } from '@/components/invite-code';
 import { NodeAvatar, NodeEmoji, PeopleMap, type MapNode } from '@/components/people-map';
@@ -12,7 +13,8 @@ import { Body, Button, Card, Chip, ChipRow, ErrorText, Field, LoadFailed, Screen
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
-import { useCircles, useCouple, useCreateInvite, useLeaveCouple, useSetMode, type Circle, type Couple, type CoupleMember } from '@/lib/queries';
+import { queryClient } from '@/lib/query-client';
+import { useCircle, useCircles, useCouple, useCreateInvite, useLeaveCouple, useSetMode, type Circle, type Couple, type CoupleMember } from '@/lib/queries';
 import { useAuth, type User } from '@/stores/auth';
 
 /** What the map has picked, which decides what's shown under it. */
@@ -34,6 +36,18 @@ export default function People() {
   const couple = useCouple();
   const circles = useCircles();
   const [picked, setPicked] = useState<Pick>({ kind: 'all' });
+
+  // Creating or joining a circle comes here asking to show it.
+  const { circle: asked } = useLocalSearchParams<{ circle?: string }>();
+  const [taken, setTaken] = useState<string>();
+  if (asked !== taken) {
+    setTaken(asked);
+    if (asked) setPicked({ kind: 'circle', id: Number(asked) });
+  }
+  // Cleared once taken, so asking for the same circle again works.
+  useEffect(() => {
+    if (asked) router.setParams({ circle: undefined });
+  }, [asked]);
 
   if (!user) return null;
 
@@ -81,7 +95,14 @@ function Hub({
 }) {
   const c = useTheme();
   const partner = couple?.linked ? couple.members.find((m) => !m.is_me) : undefined;
-  const circle = picked.kind === 'circle' ? circles.find((x) => x.id === picked.id) : undefined;
+  // The picked circle's own request has its plans, and checks for new people now and then.
+  const detail = useCircle(picked.kind === 'circle' ? picked.id : NaN);
+  const gone = detail.error instanceof ApiError && detail.error.status === 404;
+  const circle = picked.kind === 'circle' && !gone ? (detail.data?.circle ?? circles.find((x) => x.id === picked.id)) : undefined;
+  // Removed from it, or it was deleted: take it off the map too.
+  useEffect(() => {
+    if (gone) void queryClient.invalidateQueries({ queryKey: ['circles'], exact: true });
+  }, [gone]);
   // A circle that was left or deleted falls back to the overview.
   const view: Pick = picked.kind === 'circle' && !circle ? { kind: 'all' } : picked;
   // New plans for "a circle" start with the one joined most recently, which is listed first.
@@ -153,8 +174,7 @@ function Hub({
             key: 'more',
             label: 'More',
             art: <Text style={{ color: c.primary, fontSize: 18, fontWeight: '800' }}>+{hidden}</Text>,
-            accessibilityLabel: `${hidden} more people. Open the circle to see everyone.`,
-            onPress: () => openCircle(of.id),
+            accessibilityLabel: `${hidden} more people, listed under People below`,
           }]
         : []),
     ];
@@ -168,12 +188,11 @@ function Hub({
           center={{
             label: circle.name ?? 'Circle',
             art: <NodeEmoji emoji={circle.emoji ?? '👥'} main />,
-            accessibilityLabel: `Open ${circle.name}`,
-            onPress: () => openCircle(circle.id),
+            accessibilityLabel: circle.name ?? 'Circle',
           }}
           nodes={members(circle)}
           onBack={back}
-          caption={<Caption>{`${circle.members.length} of ${circle.max_members} people in this circle`}</Caption>}
+          caption={null}
         />
       ) : (
         <PeopleMap
@@ -196,7 +215,18 @@ function Hub({
       )}
 
       {circle ? (
-        <CirclePanel circle={circle} usual={usualCircle?.id === circle.id} newest={circles[0]} mode={user.mode} />
+        <CircleView
+          // A fresh view for each circle: nothing stays open or half-edited from the last one.
+          key={circle.id}
+          circle={circle}
+          plans={detail.data?.plans}
+          plansError={detail.error instanceof ApiError ? detail.error.message : detail.error ? "Couldn't load the plans." : undefined}
+          onRetryPlans={() => void detail.refetch()}
+          usual={usualCircle?.id === circle.id}
+          newest={circles[0] ?? circle}
+          mode={user.mode}
+          onLeft={back}
+        />
       ) : view.kind === 'partner' ? (
         <PartnerPanel couple={couple} usual={user.mode === 'couple'} />
       ) : view.kind === 'add' ? (
@@ -207,8 +237,6 @@ function Hub({
     </>
   );
 }
-
-const openCircle = (id: number) => router.push({ pathname: '/circle/[id]', params: { id: String(id) } });
 
 function Caption({ children, star }: { children: string; star?: boolean }) {
   const c = useTheme();
@@ -337,7 +365,7 @@ function Row({
 }
 
 /** Says new plans start here, or offers to make it so. */
-function Usual({ mode, usual, hint }: { mode: 'couple' | 'group'; usual: boolean; hint?: string }) {
+function Usual({ usual }: { usual: boolean }) {
   const c = useTheme();
   const setMode = useSetMode();
 
@@ -350,41 +378,14 @@ function Usual({ mode, usual, hint }: { mode: 'couple' | 'group'; usual: boolean
         </View>
       ) : (
         <Button
-          title={mode === 'couple' ? 'Start new plans here' : 'Start new plans with a circle'}
+          title="Start new plans here"
           variant="link"
           loading={setMode.isPending}
-          onPress={() => setMode.mutate(mode)}
+          onPress={() => setMode.mutate('couple')}
         />
       )}
-      {hint ? <Text style={{ textAlign: 'center', color: c.textSecondary, fontSize: 12 }}>{hint}</Text> : null}
       <ErrorText>{setMode.error instanceof ApiError ? setMode.error.message : undefined}</ErrorText>
     </View>
-  );
-}
-
-function CirclePanel({ circle, usual, newest, mode }: { circle: Circle; usual: boolean; newest: Circle; mode: User['mode'] }) {
-  const c = useTheme();
-  const plans = circle.upcoming_plans ?? 0;
-  const isNewest = circle.id === newest.id;
-  // Only the newest circle can be where plans start, so say which one that is.
-  const hint = isNewest ? undefined : `New circle plans start with ${newest.name}, the one you joined last. You can change it on each plan.`;
-
-  return (
-    <Card>
-      <View style={{ gap: Spacing.three }}>
-        <View style={{ gap: 2 }}>
-          <Text accessibilityRole="header" numberOfLines={2} style={{ color: c.text, fontSize: 20, fontWeight: '800' }}>{circle.name}</Text>
-          <Text style={{ color: c.textSecondary, fontSize: 13 }}>
-            {`${plans ? `${plans} upcoming ${plans === 1 ? 'plan' : 'plans'}` : 'No plans yet'}${circle.is_owner ? ' · you run this circle' : ''}`}
-          </Text>
-        </View>
-        <SharedInterests couple={circle} />
-        <Button title="Plan with this circle" onPress={() => router.push({ pathname: '/plan/new', params: { group: String(circle.id) } })} />
-        <Button title="Open circle: plans, people, invite" variant="secondary" onPress={() => openCircle(circle.id)} />
-        {/* On another circle while plans already go to circles, there's nothing to switch. */}
-        {mode === 'group' && hint ? <Body muted>{hint}</Body> : <Usual mode="group" usual={usual} hint={hint} />}
-      </View>
-    </Card>
   );
 }
 
@@ -415,7 +416,8 @@ function PartnerPanel({ couple, usual }: { couple: Couple | null; usual: boolean
       title="Invite your partner"
       hint="One person you share dates, saved spots and photos with.">
       <InvitePartner invite={couple?.invite ?? null} />
-      <Usual mode="couple" usual={usual} />
+      <ScanButton title="Scan your partner's QR code" />
+      <Usual usual={usual} />
     </SectionCard>
   );
 }
@@ -470,7 +472,7 @@ function CoupleCard({ couple, me, partner, usual }: { couple: Couple; me: Couple
 
         <SharedInterests couple={couple} />
         <Button title={`Plan a date with ${firstName(partner.name)}`} onPress={() => router.push({ pathname: '/plan/new', params: { with: 'partner' } })} />
-        <Usual mode="couple" usual={usual} />
+        <Usual usual={usual} />
 
         <ErrorText>{leave.error instanceof ApiError ? leave.error.message : undefined}</ErrorText>
         {confirming ? <Body muted>This removes the link for both of you. Your circles stay as they are.</Body> : null}
@@ -498,7 +500,19 @@ function Partner({ person, label }: { person: CoupleMember; label: string }) {
   );
 }
 
-/** New circles and codes from a partner or a circle. */
+/** Joins by pointing the camera at someone's invite. */
+function ScanButton({ title }: { title: string }) {
+  return (
+    <Button
+      title={title}
+      variant="secondary"
+      icon={{ ios: 'qrcode.viewfinder', android: 'qr_code_scanner', web: 'qr_code_scanner' }}
+      onPress={() => router.push('/scan')}
+    />
+  );
+}
+
+/** New circles, and invites from a partner or a circle. */
 function AddPanel({ full, max }: { full: boolean; max: number }) {
   const [code, setCode] = useState('');
   return (
@@ -510,7 +524,8 @@ function AddPanel({ full, max }: { full: boolean; max: number }) {
           <Button title="Create a circle" onPress={() => router.push('/circle/new')} />
         )}
       </SectionCard>
-      <SectionCard icon={{ ios: 'ticket.fill', android: 'confirmation_number', web: 'confirmation_number' }} title="Join with a code" hint="Enter the 6-digit code from a partner or a circle.">
+      <SectionCard icon={{ ios: 'ticket.fill', android: 'confirmation_number', web: 'confirmation_number' }} title="Join with a code" hint="Scan a partner's or a circle's QR code, or enter its 6 digits.">
+        <ScanButton title="Scan QR code" />
         <Field
           label="Invite code"
           value={code}
