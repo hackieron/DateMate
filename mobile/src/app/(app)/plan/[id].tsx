@@ -1,12 +1,26 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { useCallback, useState, type ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiPlanner } from '@/components/ai-planner';
 import { AudiencePicker } from '@/components/audience-picker';
-import { GlassFill } from '@/components/glass';
-import { PartnerViewing, PARTNER_VIEWING_SPACE } from '@/components/partner-viewing';
+import { GlassFill, GlassLiveBackdrop, GlassNest } from '@/components/glass';
+import { PartnerViewing } from '@/components/partner-viewing';
 import { DatePicker, DurationStepper, PeopleStepper, TimeStepper } from '@/components/pickers';
 import { PlanMap } from '@/components/plan-map';
 import { BackHeader, Button, Card, Chip, ChipRow, ErrorText, Field, LoadFailed, Screen, SectionTitle, Segmented } from '@/components/ui';
@@ -17,6 +31,7 @@ import { ApiError } from '@/lib/api';
 import { categoryIcon } from '@/lib/category-icons';
 import { formatDistance, peso } from '@/lib/places';
 import { editPlan, flushPlanEdits, usePlanWithEdits } from '@/lib/plan-edits';
+import { boundsOf, type PlanMapProps } from '@/lib/plan-map';
 import {
   formatDate,
   audienceLabel,
@@ -34,7 +49,8 @@ import {
   type Transport,
 } from '@/lib/plans';
 import { useCouple } from '@/lib/queries';
-import { usePlanViewers } from '@/lib/realtime';
+import { usePlanViewers, type Viewer } from '@/lib/realtime';
+import { useLiveGuide } from '@/lib/use-live-guide';
 import { useAuth } from '@/stores/auth';
 import { toast } from '@/stores/toast';
 
@@ -45,7 +61,13 @@ const TRANSPORT: Record<Transport, { label: string; icon: SymbolViewProps['name'
 };
 const SPARKLES: SymbolViewProps['name'] = { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' };
 
-type Tab = 'schedule' | 'map' | 'checklist';
+type Tab = 'schedule' | 'route' | 'checklist';
+/** Which of the two top panels is open. Only one at a time, to leave the map clear. */
+type TopPanel = 'details' | 'live' | null;
+
+/** From this width the panels sit in a column at the side instead of above and below the map. */
+const WIDE_FROM = 900;
+const SIDE_WIDTH = 420;
 type Act = (a: { path: string; method?: string; body?: unknown }) => void;
 /** Whether the edit sent to this address is still on its way. */
 type Pending = (path: string) => boolean;
@@ -60,9 +82,6 @@ export default function PlanScreen() {
   useFocusEffect(useCallback(() => () => flushPlanEdits(planId), [planId]));
   const me = useAuth((s) => s.user?.id);
   const viewers = usePlanViewers(planId).filter((v) => v.id !== me);
-  const [view, setView] = useState<Tab>('schedule');
-  const [editing, setEditing] = useState(false);
-  const [replanning, setReplanning] = useState(false);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -92,59 +111,292 @@ export default function PlanScreen() {
     act.mutate(a);
   };
   const pending: Pending = (path) => act.isPending && act.variables?.path === path;
-  const hasMap = p.stops.some((s) => s.place);
-  const shown = view === 'map' && !hasMap ? 'schedule' : view;
-  const ticked = p.checklist.filter((i) => i.done).length;
 
+  return (
+    <PlanView
+      plan={p}
+      onAct={run}
+      pending={pending}
+      error={act.error instanceof ApiError ? act.error.message : undefined}
+      viewers={viewers}
+      onBack={back}
+    />
+  );
+}
+
+/**
+ * The whole screen is the map. Everything else floats over it and can be hidden: the plan's
+ * details and your location at the top, and the schedule, route and checklist at the bottom.
+ */
+function PlanView({
+  plan,
+  onAct,
+  pending,
+  error,
+  viewers,
+  onBack,
+}: {
+  plan: Plan;
+  onAct: Act;
+  pending: Pending;
+  error: string | undefined;
+  viewers: Viewer[];
+  onBack: () => void;
+}) {
+  const c = useTheme();
+  const dark = useActiveTheme().dark;
+  const still = useReducedMotion();
+  const insets = useSafeAreaInsets();
+  const wide = useWindowDimensions().width >= WIDE_FROM;
+  const user = useAuth((s) => s.user);
+
+  const [tab, setTab] = useState<Tab>('schedule');
+  const [open, setOpen] = useState(true);
+  const [top, setTop] = useState<TopPanel>(null);
+  const [editing, setEditing] = useState(false);
+  const [replanning, setReplanning] = useState(false);
+  const [live, setLive] = useState(false);
+  const [recentered, setRecentered] = useState(0);
+  // Measured, so the map can frame the route in the part the panels leave uncovered.
+  const [height, setHeight] = useState(0);
+  const [topHeight, setTopHeight] = useState(0);
+  const [bottomHeight, setBottomHeight] = useState(0);
+  const guide = useLiveGuide(plan, live, () => setLive(false));
+
+  const located = plan.stops.filter((s) => s.place);
+  const stops = located.map((s) => ({ id: s.id, n: s.position + 1, lat: s.place!.lat, lng: s.place!.lng, done: !!s.completed_at }));
+  const hasMap = located.length > 0;
+  const shown = tab === 'route' && !hasMap ? 'schedule' : tab;
+  const ticked = plan.checklist.filter((i) => i.done).length;
+  const planning = shown === 'schedule' && (replanning || plan.stops.length === 0);
+
+  const { me, at, target, directions, ahead } = guide;
+  const onMap: PlanMapProps['live'] = me
+    ? {
+        me: { lat: me.lat, lng: me.lng, name: user?.name ?? 'You', avatarUrl: user?.avatar_url ?? null },
+        ahead: directions && ahead ? { coordinates: ahead, mode: directions.mode } : null,
+      }
+    : null;
+
+  // Room the panels take, kept small enough that a short screen still has some map to frame.
+  const cover = { top: topHeight + 24, bottom: bottomHeight + 24 };
+  const fit = height ? Math.min(1, Math.max(0, height - 140) / (cover.top + cover.bottom)) : 1;
+  const padding = wide
+    ? { top: 40, right: 40, bottom: 40, left: SIDE_WIDTH + 40 }
+    : { top: Math.round(cover.top * fit), right: 36, bottom: Math.round(cover.bottom * fit), left: 36 };
+  const measured = !!(height && topHeight && bottomHeight);
+  // The camera moves only when what it frames changes, or when asked to, so you can pan freely.
+  const framed = me
+    ? {
+        key: `live:${at?.id}:${target?.id}:${!!directions}`,
+        bounds: boundsOf([
+          me,
+          ...(directions ? directions.coordinates.map(([lng, lat]) => ({ lat, lng })) : []),
+          ...(target ? [target.place!] : []),
+        ]),
+      }
+    : { key: `stops:${boundsOf(stops)?.join(',')}`, bounds: boundsOf(stops) };
+  const mapView: PlanMapProps['view'] = { key: `${framed.key}:${measured}:${wide}:${recentered}`, bounds: framed.bounds };
+
+  const showTab = (next: Tab) => {
+    // Tapping the tab that's already showing hides the panel.
+    if (open && !editing && next === shown) return setOpen(false);
+    setTab(next);
+    setEditing(false);
+    setOpen(true);
+  };
+  const toggleTop = (panel: TopPanel) => setTop((now) => (now === panel ? null : panel));
+  const edit = () => {
+    setEditing(true);
+    setOpen(true);
+    setTop(null);
+  };
   const onAi = (r: AiResult) => {
     setReplanning(false);
     toast(r.note ?? `Planned with ${plannerLabel(r.planner)}.`, 'success');
   };
 
+  const controls = (
+    <View
+      pointerEvents="box-none"
+      // The bottom margin leaves room for the map credits.
+      style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.two, marginBottom: wide ? 0 : 44 }}>
+      <View pointerEvents="box-none" style={{ flexShrink: 1 }}>
+        <PartnerViewing viewers={viewers} />
+      </View>
+      <View pointerEvents="box-none" style={{ flexDirection: 'row', gap: Spacing.two }}>
+        {hasMap || me ? (
+          <MapButton icon={FIT_ICON} label="Show the whole route" onPress={() => setRecentered((n) => n + 1)} />
+        ) : null}
+        {hasMap && !live ? (
+          <MapButton
+            icon={MY_LOCATION}
+            label="Show my location"
+            text="My location"
+            onPress={() => setLive(true)}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+
   return (
-    <View style={{ flex: 1 }}>
-      <Screen top>
-        <BackHeader title={p.title} onBack={back} />
-        <Summary plan={p} editing={editing} onEdit={() => setEditing((v) => !v)} />
-        <ErrorText>{act.error instanceof ApiError ? act.error.message : undefined}</ErrorText>
+    <View style={{ flex: 1, backgroundColor: c.background }} onLayout={(e) => setHeight(Math.round(e.nativeEvent.layout.height))}>
+      <GlassLiveBackdrop
+        content={
+          <PlanMap
+            stops={stops}
+            route={plan.route}
+            live={onMap}
+            view={mapView}
+            padding={padding}
+            creditsBottom={wide ? 0 : bottomHeight}
+            still={still}
+            dark={dark}
+            primary={c.primary}
+            casing={c.surfaceSolid}
+          />
+        }>
+        <ErrorText>{error}</ErrorText>
+        <KeyboardAvoidingView
+          pointerEvents="box-none"
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[StyleSheet.absoluteFill, wide ? { right: undefined, width: SIDE_WIDTH } : null]}>
+          {/* One column, so the panels can never cover each other. "box-none" lets the map through the gaps. */}
+          <View
+            pointerEvents="box-none"
+            style={{ flex: 1, paddingTop: insets.top + Spacing.two, paddingBottom: insets.bottom + Spacing.two, paddingHorizontal: 12 }}>
+            <View
+              pointerEvents="box-none"
+              onLayout={(e) => setTopHeight(Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height))}
+              style={{ gap: Spacing.two, maxHeight: '60%' }}>
+              <PlanHeader plan={plan} isOpen={top === 'details'} onToggle={() => toggleTop('details')} onEdit={edit} onBack={onBack} />
+              {live ? (
+                <LivePanel
+                  plan={plan}
+                  guide={guide}
+                  isOpen={top === 'live'}
+                  onToggle={() => toggleTop('live')}
+                  onStop={() => setLive(false)}
+                />
+              ) : null}
+            </View>
 
-        {editing ? (
-          <PlanSettings plan={p} onAct={run} onClose={() => setEditing(false)} />
-        ) : (
-          <>
-            <Segmented<Tab>
-              role="tab"
-              value={shown}
-              onChange={setView}
-              options={[
-                { value: 'schedule', label: 'Schedule' },
-                ...(hasMap ? [{ value: 'map' as const, label: 'Map' }] : []),
-                { value: 'checklist', label: p.checklist.length ? `Checklist ${ticked}/${p.checklist.length}` : 'Checklist' },
-              ]}
-            />
+            <View pointerEvents="box-none" style={{ flexGrow: wide ? 0 : 1, justifyContent: 'flex-end', minHeight: wide ? Spacing.two : 96 }}>
+              {wide ? null : controls}
+            </View>
 
-            {shown === 'schedule' ? (
-              replanning ? (
-                <AiPlanner plan={p} onDone={onAi} onCancel={() => setReplanning(false)} />
-              ) : (
-                <>
-                  <Issues plan={p} onAct={run} pending={pending} />
-                  {p.ai_summary && p.stops.length ? <Summarized text={p.ai_summary} /> : null}
-                  {p.stops.length === 0 ? <AiPlanner plan={p} onDone={onAi} /> : null}
-                  <Timeline plan={p} onAct={run} pending={pending} onAi={onAi} />
-                  <Actions plan={p} onAct={run} pending={pending} onReplan={() => setReplanning(true)} />
-                </>
-              )
-            ) : null}
-            {shown === 'map' ? <RouteMap plan={p} /> : null}
-            {shown === 'checklist' ? <Checklist plan={p} onAct={run} pending={pending} /> : null}
-          </>
-        )}
+            <View
+              onLayout={(e) => setBottomHeight(Math.round(e.nativeEvent.layout.height + insets.bottom + Spacing.two))}
+              style={[
+                { flexShrink: 1, borderRadius: Radius.xl, borderWidth: 1, borderColor: c.glassEdge, overflow: 'hidden' },
+                // A share of the screen when open (more for the long forms); just the tabs when hidden.
+                open && (wide ? { flexGrow: 1 } : { height: Math.round(height * (editing || planning ? 0.68 : 0.46)) }),
+              ]}>
+              <GlassFill live />
+              <GlassNest>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.one, padding: Spacing.two }}>
+                  <View style={{ flex: 1 }}>
+                    <Segmented<Tab | 'none'>
+                      role="tab"
+                      value={open && !editing ? shown : 'none'}
+                      onChange={(next) => next !== 'none' && showTab(next)}
+                      options={[
+                        { value: 'schedule', label: 'Schedule' },
+                        ...(hasMap ? [{ value: 'route' as const, label: 'Route' }] : []),
+                        { value: 'checklist', label: plan.checklist.length ? `List ${ticked}/${plan.checklist.length}` : 'Checklist' },
+                      ]}
+                    />
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={open ? 'Hide the panel' : 'Show the panel'}
+                    accessibilityState={{ expanded: open }}
+                    onPress={() => setOpen((v) => !v)}
+                    style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                    <SymbolView name={open ? DOWN_ICON : UP_ICON} tintColor={c.primary} size={26} />
+                  </Pressable>
+                </View>
 
-        {/* Room to scroll the last control clear of the partner badge. */}
-        {viewers.length ? <View style={{ height: PARTNER_VIEWING_SPACE }} /> : null}
-      </Screen>
-      <PartnerViewing viewers={viewers} />
+                {/* Hidden rather than removed, so what you were doing is still there when it's back. */}
+                <ScrollView
+                  // A new tab starts at its top.
+                  key={editing ? 'edit' : shown}
+                  style={{ flex: 1, display: open ? 'flex' : 'none' }}
+                  contentContainerStyle={{ paddingHorizontal: Spacing.two, paddingBottom: Spacing.three, gap: Spacing.three }}
+                  keyboardShouldPersistTaps="handled">
+                  {editing ? (
+                    <PlanSettings plan={plan} onAct={onAct} onClose={() => setEditing(false)} />
+                  ) : shown === 'schedule' ? (
+                    replanning ? (
+                      <AiPlanner plan={plan} onDone={onAi} onCancel={() => setReplanning(false)} />
+                    ) : (
+                      <>
+                        <Issues plan={plan} onAct={onAct} pending={pending} />
+                        {plan.ai_summary && plan.stops.length ? <Summarized text={plan.ai_summary} /> : null}
+                        {plan.stops.length === 0 ? <AiPlanner plan={plan} onDone={onAi} /> : null}
+                        <Timeline plan={plan} onAct={onAct} pending={pending} onAi={onAi} />
+                        <Actions plan={plan} onAct={onAct} pending={pending} onReplan={() => setReplanning(true)} />
+                      </>
+                    )
+                  ) : shown === 'route' ? (
+                    <RouteList plan={plan} />
+                  ) : (
+                    <Checklist plan={plan} onAct={onAct} pending={pending} />
+                  )}
+                </ScrollView>
+              </GlassNest>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+        {wide ? (
+          <View
+            pointerEvents="box-none"
+            style={{ position: 'absolute', left: SIDE_WIDTH + Spacing.two, right: Spacing.three, bottom: insets.bottom + 44 }}>
+            {controls}
+          </View>
+        ) : null}
+      </GlassLiveBackdrop>
+    </View>
+  );
+}
+
+/** A round glass button floating on the map. */
+function MapButton({ icon, label, text, onPress }: { icon: SymbolViewProps['name']; label: string; text?: string; onPress: () => void }) {
+  const c = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minWidth: 48, height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.two,
+        paddingHorizontal: text ? Spacing.three : 0, borderRadius: Radius.pill, borderWidth: 1, borderColor: c.glassEdge,
+        overflow: 'hidden', opacity: pressed ? 0.75 : 1,
+      })}>
+      <GlassFill live />
+      <SymbolView name={icon} tintColor={c.primary} size={22} />
+      {text ? <Text style={{ color: c.text, fontWeight: '700' }}>{text}</Text> : null}
+    </Pressable>
+  );
+}
+
+/** A floating glass panel at the top of the map: a line that's always there, with more when opened. */
+function TopCard({ header, children }: { header: ReactNode; children: ReactNode }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexShrink: 1, borderRadius: Radius.xl, borderWidth: 1, borderColor: c.glassEdge, overflow: 'hidden' }}>
+      <GlassFill live />
+      <GlassNest>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingHorizontal: 12, minHeight: 56 }}>{header}</View>
+        {children ? (
+          <ScrollView
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{ paddingHorizontal: Spacing.three, paddingBottom: 12, gap: Spacing.two }}>
+            {children}
+          </ScrollView>
+        ) : null}
+      </GlassNest>
     </View>
   );
 }
@@ -159,8 +411,20 @@ function IconLine({ icon, text }: { icon: SymbolViewProps['name']; text: string 
   );
 }
 
-/** The whole plan at a glance: when, how, what it costs and how far along it is. */
-function Summary({ plan, editing, onEdit }: { plan: Plan; editing: boolean; onEdit: () => void }) {
+/** The top bar: back, the plan's name and day. Opens to the whole plan at a glance. */
+function PlanHeader({
+  plan,
+  isOpen,
+  onToggle,
+  onEdit,
+  onBack,
+}: {
+  plan: Plan;
+  isOpen: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onBack: () => void;
+}) {
   const c = useTheme();
   const couple = useCouple();
   const partnerName = couple.data?.linked ? couple.data.members.find((m) => !m.is_me)?.name : null;
@@ -169,48 +433,82 @@ function Summary({ plan, editing, onEdit }: { plan: Plan; editing: boolean; onEd
   const used = spent || estimated;
   const ratio = budget ? Math.min(1, used / budget) : 0;
   const over = budget !== null && used > budget;
+  const glance = [formatDate(plan.date), formatTime(plan.start_time), stops ? `${stops_done}/${stops} done` : null]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <Card>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two }}>
-        <View style={{ flex: 1, gap: 6 }}>
-          <IconLine icon={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} text={formatDate(plan.date)} />
-          <IconLine
-            icon={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
-            text={`${formatTime(plan.start_time)}${end_time ? ` – ${formatTime(end_time)}` : ''}`}
-          />
-          <IconLine icon={TRANSPORT[plan.transport].icon} text={TRANSPORT[plan.transport].label} />
-          <IconLine
-            icon={{ ios: 'person.2', android: 'group', web: 'group' }}
-            text={
-              plan.party.type === 'solo' && plan.party_size === 1
-                ? 'Just you'
-                : `${audienceLabel(plan.party, partnerName)} · ${plan.party_size} ${plan.party_size === 1 ? 'person' : 'people'}`
-            }
-          />
-        </View>
-        <Chip label={editing ? 'Close' : 'Edit'} onPress={onEdit} />
-      </View>
-
-      {stops ? (
-        <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: c.border, paddingTop: Spacing.two }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: Spacing.one }}>
-            <Text style={{ color: c.text, fontWeight: '800' }}>{spent ? `Spent ${peso(spent)}` : `About ${peso(estimated)} ${partyLabel(plan.party_size)}`}</Text>
-            <Text style={{ color: over ? c.danger : c.textSecondary }}>
-              {budget ? `${over ? 'Over ' : ''}Budget ${peso(budget)}` : 'No budget limit'}
-            </Text>
+    <TopCard
+      header={
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={onBack}
+            style={{ width: 32, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: c.primary, fontSize: 28, fontWeight: '700' }}>‹</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: isOpen }}
+            accessibilityLabel={`${plan.title}, ${glance}. ${isOpen ? 'Hide' : 'Show'} plan details`}
+            onPress={onToggle}
+            style={{ flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
+            <View style={{ flex: 1 }}>
+              <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.text, fontSize: 17, fontWeight: '800' }}>
+                {plan.title}
+              </Text>
+              <Text numberOfLines={1} style={{ color: over ? c.danger : c.textSecondary, fontSize: 12 }}>
+                {over ? `Over budget · ${glance}` : glance}
+              </Text>
+            </View>
+            <SymbolView name={isOpen ? UP_ICON : DOWN_ICON} tintColor={c.textSecondary} size={22} />
+          </Pressable>
+        </>
+      }>
+      {isOpen ? (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two }}>
+            <View style={{ flex: 1, gap: 6 }}>
+              <IconLine icon={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} text={formatDate(plan.date)} />
+              <IconLine
+                icon={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
+                text={`${formatTime(plan.start_time)}${end_time ? ` – ${formatTime(end_time)}` : ''}`}
+              />
+              <IconLine icon={TRANSPORT[plan.transport].icon} text={TRANSPORT[plan.transport].label} />
+              <IconLine
+                icon={{ ios: 'person.2', android: 'group', web: 'group' }}
+                text={
+                  plan.party.type === 'solo' && plan.party_size === 1
+                    ? 'Just you'
+                    : `${audienceLabel(plan.party, partnerName)} · ${plan.party_size} ${plan.party_size === 1 ? 'person' : 'people'}`
+                }
+              />
+            </View>
+            <Chip label="Edit" onPress={onEdit} />
           </View>
-          {budget ? (
-            <View style={{ height: 8, borderRadius: Radius.pill, backgroundColor: c.backgroundSelected, overflow: 'hidden' }}>
-              <View style={{ width: `${ratio * 100}%`, height: '100%', backgroundColor: over ? c.danger : c.success }} />
+
+          {stops ? (
+            <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: c.border, paddingTop: Spacing.two }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: Spacing.one }}>
+                <Text style={{ color: c.text, fontWeight: '800' }}>{spent ? `Spent ${peso(spent)}` : `About ${peso(estimated)} ${partyLabel(plan.party_size)}`}</Text>
+                <Text style={{ color: over ? c.danger : c.textSecondary }}>
+                  {budget ? `${over ? 'Over ' : ''}Budget ${peso(budget)}` : 'No budget limit'}
+                </Text>
+              </View>
+              {budget ? (
+                <View style={{ height: 8, borderRadius: Radius.pill, backgroundColor: c.backgroundSelected, overflow: 'hidden' }}>
+                  <View style={{ width: `${ratio * 100}%`, height: '100%', backgroundColor: over ? c.danger : c.success }} />
+                </View>
+              ) : null}
+              <Text style={{ color: c.textSecondary, fontSize: 13 }}>
+                {stops_done}/{stops} stops done{spent && estimated ? ` · estimate was ${peso(estimated)}` : ''}
+              </Text>
             </View>
           ) : null}
-          <Text style={{ color: c.textSecondary, fontSize: 13 }}>
-            {stops_done}/{stops} stops done{spent && estimated ? ` · estimate was ${peso(estimated)}` : ''}
-          </Text>
-        </View>
+        </>
       ) : null}
-    </Card>
+    </TopCard>
   );
 }
 
@@ -268,20 +566,16 @@ function Issues({ plan, onAct, pending }: { plan: Plan; onAct: Act; pending: Pen
   );
 }
 
-function RouteMap({ plan }: { plan: Plan }) {
+/** The route in words: the stops in order and how to get from each to the next. */
+function RouteList({ plan }: { plan: Plan }) {
   const c = useTheme();
-  const dark = useActiveTheme().dark;
   const [open, setOpen] = useState<number | null>(null);
   const located = plan.stops.filter((s) => s.place);
-  const stops = located.map((s) => ({ id: s.id, n: s.position + 1, lat: s.place!.lat, lng: s.place!.lng, done: !!s.completed_at }));
   const legs = plan.route?.legs ?? [];
   const estimated = legs.length ? legs.some((l) => l.source === 'estimate') : plan.route?.source === 'estimate';
 
   return (
-    <View style={{ gap: Spacing.two }}>
-      <View style={{ height: 360, borderRadius: Radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: c.border }}>
-        <PlanMap stops={stops} route={plan.route} dark={dark} primary={c.primary} casing={c.surfaceSolid} />
-      </View>
+    <>
       {plan.route ? <RoutingStatus route={plan.route} estimated={estimated} /> : null}
       <Card>
         {located.map((s, i) => {
@@ -298,8 +592,8 @@ function RouteMap({ plan }: { plan: Plan }) {
                 <RouteLegRow
                   leg={leg}
                   transport={plan.transport}
-                  from={s}
-                  to={next}
+                  from={s.place!}
+                  to={{ ...next.place!, name: next.name }}
                   isOpen={open === i}
                   onToggle={() => setOpen(open === i ? null : i)}
                 />
@@ -308,7 +602,100 @@ function RouteMap({ plan }: { plan: Plan }) {
           );
         })}
       </Card>
-    </View>
+    </>
+  );
+}
+
+/**
+ * Whether you've arrived, and if not, the way to the next stop from where you are. Closed, it's
+ * one line under the top bar.
+ */
+function LivePanel({
+  plan,
+  guide,
+  isOpen,
+  onToggle,
+  onStop,
+}: {
+  plan: Plan;
+  guide: ReturnType<typeof useLiveGuide>;
+  isOpen: boolean;
+  onToggle: () => void;
+  onStop: () => void;
+}) {
+  const c = useTheme();
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const { me, at, next, target, directions, minutesLeft, metersLeft, error } = guide;
+  const note = { color: c.textSecondary, fontSize: 13 } as const;
+
+  const title = !me
+    ? 'Finding where you are…'
+    : at
+      ? `You’re at ${at.name}`
+      : target
+        ? `Not there yet. Head to ${target.name}`
+        : next
+          ? 'Following your location'
+          : 'Every stop on the map is done';
+  const how = directions?.mode === 'walk' ? 'walk' : plan.transport === 'commute' ? 'commute' : 'drive';
+  const trip = directions
+    ? [`${directions.source === 'estimate' ? '~' : ''}${minutesLeft} min ${how}`, formatDistance(metersLeft!)].filter(Boolean).join(' · ')
+    : null;
+  const sub = me && target ? (at ? `Next: ${target.name}${trip ? ` · ${trip}` : ''}` : (trip ?? (error ? 'No directions yet' : 'Finding the way…'))) : null;
+
+  return (
+    <TopCard
+      header={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isOpen }}
+          accessibilityHint={isOpen ? 'Hides the details' : 'Shows directions and location options'}
+          accessibilityLiveRegion="polite"
+          onPress={onToggle}
+          style={{ flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: Spacing.two }}>
+          {me ? (
+            <SymbolView name={at ? ROUTE_STREETS : NOT_THERE} tintColor={at ? c.success : c.primary} size={22} />
+          ) : (
+            <ActivityIndicator color={c.primary} />
+          )}
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={isOpen ? undefined : 1} style={{ color: c.text, fontWeight: '800', fontSize: 14 }}>{title}</Text>
+            {sub && !(isOpen && directions && !at) ? <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 12 }}>{sub}</Text> : null}
+          </View>
+          <SymbolView name={isOpen ? UP_ICON : DOWN_ICON} tintColor={c.textSecondary} size={22} />
+        </Pressable>
+      }>
+      <ErrorText>{error ? (error instanceof ApiError ? error.message : "Couldn't get directions.") : undefined}</ErrorText>
+      {isOpen ? (
+        <>
+          {at && !at.completed_at ? (
+            <Text style={note}>When you’re finished, mark it done on the Schedule tab to get the way to your next stop.</Text>
+          ) : null}
+          {target && directions ? (
+            <RouteLegRow
+              leg={{ ...directions, minutes: minutesLeft!, meters: metersLeft! }}
+              transport={plan.transport}
+              to={{ ...target.place!, name: target.name }}
+              isOpen={stepsOpen}
+              onToggle={() => setStepsOpen((v) => !v)}
+            />
+          ) : null}
+          {directions?.source === 'estimate' ? (
+            <Text style={note}>Straight line with an estimated time. {directions.problem_text}</Text>
+          ) : null}
+          {me && me.accuracy > 150 ? (
+            <Text style={note}>Your location is rough, within about {formatDistance(Math.round(me.accuracy))}.</Text>
+          ) : null}
+          <ChipRow>
+            {target && error && !directions ? <Chip label="Try again" onPress={guide.retry} /> : null}
+            <Chip label="Stop sharing my location" onPress={onStop} />
+          </ChipRow>
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+            Your location is only used to draw your way there. It isn’t saved or shown to anyone else.
+          </Text>
+        </>
+      ) : null}
+    </TopCard>
   );
 }
 
@@ -332,12 +719,17 @@ function RoutingStatus({ route, estimated }: { route: PlanRoute; estimated: bool
 
 const ROUTE_STREETS: SymbolViewProps['name'] = { ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' };
 const ROUTE_ESTIMATE: SymbolViewProps['name'] = { ios: 'exclamationmark.circle', android: 'info', web: 'info' };
+const MY_LOCATION: SymbolViewProps['name'] = { ios: 'location.fill', android: 'my_location', web: 'my_location' };
+const NOT_THERE: SymbolViewProps['name'] = { ios: 'location.north.circle', android: 'near_me', web: 'near_me' };
+const FIT_ICON: SymbolViewProps['name'] = { ios: 'arrow.up.left.and.arrow.down.right', android: 'zoom_out_map', web: 'zoom_out_map' };
+const UP_ICON: SymbolViewProps['name'] = { ios: 'chevron.up', android: 'keyboard_arrow_up', web: 'keyboard_arrow_up' };
+const DOWN_ICON: SymbolViewProps['name'] = { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' };
 const CHEVRON: SymbolViewProps['name'] = { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' };
 // The app's own icon set: Google's logo is a trademark, so it isn't copied into the app.
 const MAP_ICON: SymbolViewProps['name'] = { ios: 'map.fill', android: 'map', web: 'map' };
 const EXTERNAL_ICON: SymbolViewProps['name'] = { ios: 'arrow.up.right', android: 'open_in_new', web: 'open_in_new' };
 
-/** Travel between two stops on the Map tab: time and distance, then turn-by-turn steps when opened. */
+/** One trip: time and distance, then turn-by-turn steps when opened. */
 function RouteLegRow({
   leg,
   transport,
@@ -346,10 +738,11 @@ function RouteLegRow({
   isOpen,
   onToggle,
 }: {
-  leg: RouteLeg;
+  leg: Pick<RouteLeg, 'mode' | 'minutes' | 'meters' | 'source' | 'steps'>;
   transport: Transport;
-  from: PlanStop;
-  to: PlanStop;
+  /** Left out when the trip starts where you are: Google Maps then uses your own position. */
+  from?: { lat: number; lng: number };
+  to: { name: string; lat: number; lng: number };
   isOpen: boolean;
   onToggle: () => void;
 }) {
@@ -364,7 +757,7 @@ function RouteLegRow({
     const mode = walking ? 'walking' : transport === 'commute' ? 'transit' : 'driving';
     const url =
       'https://www.google.com/maps/dir/?api=1' +
-      `&origin=${from.place!.lat},${from.place!.lng}&destination=${to.place!.lat},${to.place!.lng}&travelmode=${mode}`;
+      `${from ? `&origin=${from.lat},${from.lng}` : ''}&destination=${to.lat},${to.lng}&travelmode=${mode}`;
     Linking.openURL(url).catch(() => toast("Couldn't open Google Maps.", 'error'));
   };
 

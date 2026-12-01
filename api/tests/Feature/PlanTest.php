@@ -461,6 +461,35 @@ class PlanTest extends TestCase
         $this->assertSame($stops[1]['travel_min'], $route['legs'][0]['minutes']);
     }
 
+    public function test_live_directions_start_from_where_you_are_and_are_not_cached(): void
+    {
+        $plan = $this->newPlan();
+        $this->addStop($plan['id'], ['place_id' => $this->place('A', 'cafe', 14.56, 121.06)->id])->assertCreated();
+        $this->addStop($plan['id'], ['custom_name' => 'Walk around'])->assertCreated();
+        [$stop, $custom] = $this->actingAs($this->ana)->getJson("/api/plans/{$plan['id']}")->json('plan.stops');
+
+        config(['services.openrouteservice.key' => 'k', 'services.openrouteservice.url' => 'https://ors.test']);
+        Cache::flush();
+        Http::fake(['ors.test/*' => Http::response($this->orsLeg(600, 3200, [[121.05, 14.55], [121.06, 14.56]]))]);
+        $url = "/api/plans/{$plan['id']}/directions";
+        $here = ['lat' => 14.55, 'lng' => 121.05, 'stop_id' => $stop['id']];
+
+        $this->actingAs($this->ben)->postJson($url, $here)->assertOk()
+            ->assertJsonPath('directions.to_stop', $stop['id'])
+            ->assertJsonPath('directions.source', 'ors')
+            ->assertJsonPath('directions.meters', 3200)
+            ->assertJsonPath('directions.coordinates', [[121.05, 14.55], [121.06, 14.56]])
+            ->assertJsonPath('directions.steps.0.text', 'Head north on Ayala Avenue');
+        $this->actingAs($this->ben)->postJson($url, $here)->assertOk();
+        // Asked twice, routed twice: where someone is never goes into the cache.
+        Http::assertSentCount(2);
+
+        $this->actingAs($this->ben)->postJson($url, [...$here, 'stop_id' => $custom['id']])->assertUnprocessable();
+        $this->actingAs($this->ben)->postJson($url, [...$here, 'stop_id' => 999999])->assertNotFound();
+        $this->actingAs($this->ben)->postJson($url, [...$here, 'lat' => 200])->assertUnprocessable();
+        $this->actingAs(User::factory()->create())->postJson($url, $here)->assertNotFound();
+    }
+
     public function test_broadcast_auth_for_plan_presence_channel(): void
     {
         Event::fake([PlanChanged::class]);

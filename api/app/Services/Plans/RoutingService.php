@@ -52,8 +52,11 @@ class RoutingService
      *
      * `geometry` is one line through every leg; each leg's `start`/`end` are indexes into its
      * coordinates, so the app can draw walking and riding parts differently.
+     *
+     * Pass `$private` when a point is where someone is right now: the route isn't cached, and
+     * the routing service's replies (which can repeat coordinates) are kept out of the logs.
      */
-    public function route(array $points, string $transport): array
+    public function route(array $points, string $transport, bool $private = false): array
     {
         if (count($points) < 2) {
             return ['legs' => [], 'geometry' => null, 'source' => 'none'];
@@ -63,7 +66,7 @@ class RoutingService
         $coordinates = [];
         $legs = [];
         for ($i = 1; $i < count($points); $i++) {
-            $leg = $this->leg($points[$i - 1], $points[$i], $transport);
+            $leg = $this->leg($points[$i - 1], $points[$i], $transport, $private);
 
             // Legs join end to start, so skip each leg's first point after the first leg.
             $line = $leg['line'];
@@ -90,13 +93,13 @@ class RoutingService
     }
 
     /** @return array{minutes: int, meters: int, mode: string, source: string, steps: list<array>, line: list<array{float, float}>} */
-    private function leg(array $from, array $to, string $transport): array
+    private function leg(array $from, array $to, string $transport, bool $private): array
     {
         $straightM = $this->haversineKm($from, $to) * 1000;
         $walk = $transport === 'walk' || ($transport === 'commute' && $straightM * self::DETOUR['walk'] < self::COMMUTE_WALK_UNDER_M);
         $mode = $walk ? 'walk' : 'drive';
 
-        $found = $this->openRouteService($from, $to, $mode) ?? ($walk ? null : $this->osrm($from, $to));
+        $found = $this->openRouteService($from, $to, $mode, $private) ?? ($walk ? null : $this->osrm($from, $to, $private));
         if ($found) {
             $seconds = $found['duration'];
             $minutes = $walk ? max(1, (int) ceil($seconds / 60)) : $this->adjust((int) ceil($seconds / 60), $transport);
@@ -134,7 +137,7 @@ class RoutingService
     }
 
     /** @return array{duration: float, distance: float, steps: list<array>, line: list<array>, source: string}|null */
-    private function openRouteService(array $from, array $to, string $mode): ?array
+    private function openRouteService(array $from, array $to, string $mode, bool $private): ?array
     {
         $key = (string) config('services.openrouteservice.key');
         if ($key === '') {
@@ -150,7 +153,9 @@ class RoutingService
         }
         $profile = $mode === 'walk' ? 'foot-walking' : 'driving-car';
 
-        return $this->remember("ors:$profile:".$this->pairKey($from, $to), function () use ($from, $to, $profile, $key) {
+        $cacheKey = $private ? null : "ors:$profile:".$this->pairKey($from, $to);
+
+        return $this->remember($cacheKey, function () use ($from, $to, $profile, $key, $private) {
             try {
                 $res = Http::timeout(6)->withHeaders(['Authorization' => trim($key)])
                     ->post(rtrim(config('services.openrouteservice.url'), '/')."/v2/directions/$profile/geojson", [
@@ -177,7 +182,11 @@ class RoutingService
             if (! $res->ok() || ! $feature) {
                 // e.g. no road near a stop; the estimate covers it.
                 $this->problem ??= 'no_route';
-                Log::warning('OpenRouteService found no route', ['profile' => $profile, 'status' => $res->status(), 'body' => mb_substr($res->body(), 0, 300)]);
+                Log::warning('OpenRouteService found no route', [
+                    'profile' => $profile,
+                    'status' => $res->status(),
+                    ...($private ? [] : ['body' => mb_substr($res->body(), 0, 300)]),
+                ]);
 
                 return null;
             }
@@ -195,14 +204,14 @@ class RoutingService
     }
 
     /** @return array{duration: float, distance: float, steps: list<array>, line: list<array>, source: string}|null */
-    private function osrm(array $from, array $to): ?array
+    private function osrm(array $from, array $to, bool $private): ?array
     {
         // No routing server configured (free hosting): travel times are estimated.
         if (! config('services.osrm.url') || Cache::get('osrm:down')) {
             return null;
         }
 
-        return $this->remember('osrm:'.$this->pairKey($from, $to), function () use ($from, $to) {
+        return $this->remember($private ? null : 'osrm:'.$this->pairKey($from, $to), function () use ($from, $to) {
             $coords = sprintf('%.5F,%.5F;%.5F,%.5F', $from['lng'], $from['lat'], $to['lng'], $to['lat']);
             try {
                 $res = Http::timeout(3)->get(rtrim(config('services.osrm.url'), '/')."/route/v1/driving/$coords", [
@@ -240,15 +249,17 @@ class RoutingService
         return null;
     }
 
-    /** Caches found routes; a miss (null) isn't cached, so it's tried again next time. */
-    private function remember(string $key, callable $find): ?array
+    /** Caches found routes (unless the key is null); a miss (null) isn't cached, so it's tried again next time. */
+    private function remember(?string $key, callable $find): ?array
     {
-        if (is_array($hit = Cache::get($key))) {
+        if ($key !== null && is_array($hit = Cache::get($key))) {
             return $hit;
         }
         $found = $find();
         if ($found && count($found['line']) >= 2) {
-            Cache::put($key, $found, now()->addDays(self::CACHE_DAYS));
+            if ($key !== null) {
+                Cache::put($key, $found, now()->addDays(self::CACHE_DAYS));
+            }
 
             return $found;
         }

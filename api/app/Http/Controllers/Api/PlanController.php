@@ -276,6 +276,28 @@ class PlanController extends Controller
         return $this->changed($request->user(), $plan);
     }
 
+    // ---- Live directions -----------------------------------------------------------------
+
+    /** The way from the caller's current position to a stop. A POST, so the position stays out of URLs. */
+    public function directions(Request $request, int $id): JsonResponse
+    {
+        $plan = $this->plan($request->user(), $id);
+        $data = $request->validate([
+            'lat' => ['required', 'numeric', 'between:-90,90'],
+            'lng' => ['required', 'numeric', 'between:-180,180'],
+            'stop_id' => ['required', 'integer'],
+        ]);
+        $stop = $plan->stops()->with('place')->find($data['stop_id']);
+        abort_unless($stop, 404, 'Stop not found.');
+        if (! $stop->place) {
+            throw ValidationException::withMessages(['stop_id' => 'That stop has no place on the map.']);
+        }
+
+        return response()->json([
+            'directions' => $this->plans->directions($plan, $stop, ['lat' => (float) $data['lat'], 'lng' => (float) $data['lng']]),
+        ]);
+    }
+
     // ---- Checklist -----------------------------------------------------------------------
 
     public function addChecklistItem(Request $request, int $id): JsonResponse

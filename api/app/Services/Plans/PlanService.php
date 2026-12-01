@@ -148,6 +148,29 @@ class PlanService
         ];
     }
 
+    /**
+     * The way from where someone is now to one stop, for live directions. Nothing about their
+     * position is stored.
+     *
+     * @param  array{lat: float, lng: float}  $from
+     */
+    public function directions(DatePlan $plan, PlanStop $stop, array $from): array
+    {
+        $route = $this->routing->route([$from, $this->point($stop->place)], $plan->transport, private: true);
+        $leg = $route['legs'][0];
+
+        return [
+            'to_stop' => $stop->id,
+            'mode' => $leg['mode'],
+            'minutes' => $leg['minutes'],
+            'meters' => $leg['meters'],
+            'source' => $leg['source'],
+            'steps' => $leg['steps'],
+            'coordinates' => $route['geometry']['coordinates'],
+            'problem_text' => $route['problem'] ? RoutingService::PROBLEMS[$route['problem']] : null,
+        ];
+    }
+
     public function point(Place $place): array
     {
         if (! isset($place->lat)) {

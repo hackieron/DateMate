@@ -87,6 +87,8 @@ Route::middleware(['auth:sanctum', 'verified.email'])->group(function () {
     Route::delete('stops/{id}', [PlanController::class, 'removeStop'])->whereNumber('id');
     Route::put('stops/{id}/complete', [PlanController::class, 'completeStop'])->whereNumber('id');
     Route::delete('stops/{id}/complete', [PlanController::class, 'uncompleteStop'])->whereNumber('id');
+    // Its own limiter bucket: live directions mustn't use up other routes' allowance.
+    Route::post('plans/{id}/directions', [PlanController::class, 'directions'])->whereNumber('id')->middleware('throttle:20,1,directions');
     Route::post('plans/{id}/checklist', [PlanController::class, 'addChecklistItem'])->whereNumber('id');
     Route::patch('checklist/{id}', [PlanController::class, 'updateChecklistItem'])->whereNumber('id');
     Route::delete('checklist/{id}', [PlanController::class, 'removeChecklistItem'])->whereNumber('id');

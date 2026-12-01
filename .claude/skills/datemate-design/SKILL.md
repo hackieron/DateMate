@@ -82,13 +82,15 @@ A tap must never look ignored or stuck.
 
 ## Plan page
 
-`app/(app)/plan/[id].tsx` is organized into parts, not one long scroll.
+`app/(app)/plan/[id].tsx` follows Explore, at the user's request: the route map is the whole screen, and everything else floats over it on `live` glass and can be hidden. Don't add content that sits on the map permanently.
 
-- On top: one summary card (date, time, transport, budget, progress) with Edit, which swaps the content below for plan details.
-- Below: `Segmented` tabs for Schedule, Map and Checklist. Put new content in a tab, or add a tab.
+- Top: a one-line bar (back, title, day, progress) that opens to the summary (date, time, transport, budget) with Edit. While your location is on, a one-line status sits under it ("You're at…" or "Not there yet. Head to…") that opens to directions and "Stop sharing my location". Only one of the two is open at a time.
+- Bottom: one panel with Schedule, Route and Checklist tabs. Tapping the open tab, or the arrow, hides it down to the tabs. Hidden content stays mounted. Put new content in a tab, or add a tab. Edit shows plan details in this panel, which is taller for it and for the AI planner.
+- Between them: "Show the whole route" and "My location" buttons and the partner badge. The panels are one column, so they can't overlap. From 900 px wide they become a left column and the buttons move to the map's side.
+- The camera frames the route in the uncovered area (`PlanMap` `padding`) and moves only when what it frames changes or on request. Keep the map credits above the bottom panel (`creditsBottom`).
 - Schedule: checks in one card, then the stops along a line with travel between them. A collapsed stop shows only its time, name, type and cost, plus a round done button. Tweaks, times, cost, order and removal appear when it's opened, one stop at a time.
 - One primary button ("Add a stop"). The AI planner replaces the schedule while re-planning.
-- While the partner has the same plan open, `components/partner-viewing.tsx` floats their picture, a green dot and "Checking this plan too" in the bottom corner. It comes from the live presence channel, so it needs Reverb running.
+- While the partner has the same plan open, `components/partner-viewing.tsx` shows their picture, a green dot and "Checking this plan too" among the map buttons; tapping shrinks it to the picture. It comes from the live presence channel, so it needs Reverb running.
 
 Use `Segmented` (`components/ui.tsx`) for view tabs and for short pick-one settings of up to four choices.
 
